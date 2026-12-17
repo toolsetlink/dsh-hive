@@ -37,7 +37,7 @@ export function reportPlainText(snapshot: SwarmSnapshot, t: Translate): string {
   for (const agent of snapshot.agents) {
     lines.push(`- ${t('report.memberLine', { name: agent.displayName, tokens: formatCompact(agent.tokensOut), tools: agent.toolCalls })}`)
   }
-  lines.push('', `dsh-hive · Hive · ${new Date().toLocaleString()}`)
+  lines.push('', `Hive Link · dsh-hive-link · ${new Date().toLocaleString()}`)
   return lines.join('\n')
 }
 
@@ -96,7 +96,7 @@ export async function reportImageBlob(snapshot: SwarmSnapshot, t: Translate): Pr
   // Masthead.
   g.fillStyle = '#73551F'
   g.font = `500 14px ${MONO}`
-  g.fillText('HIVE  /  HARVEST', 72, 86)
+  g.fillText('HIVE LINK  /  HARVEST', 72, 86)
   g.fillStyle = INK
   g.font = `700 82px ${SERIF}`
   g.fillText(t(live ? 'report.titleLive' : 'report.title'), 66, 182)
@@ -236,7 +236,7 @@ export async function reportImageBlob(snapshot: SwarmSnapshot, t: Translate): Pr
   g.fillRect(72, 808, W - 144, 1)
   g.fillStyle = MUTED
   g.font = `500 12px ${MONO}`
-  g.fillText('dsh-hive  ·  Sunlit Garden', 72, 834)
+  g.fillText('Hive Link  ·  Sunlit Garden', 72, 834)
   g.textAlign = 'right'
   g.fillText(new Date().toLocaleString(), W - 72, 834)
   g.textAlign = 'left'

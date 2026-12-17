@@ -4,7 +4,7 @@ import { DICTS, NS } from './i18n'
 import { GardenMark } from './components/GardenView'
 import styles from './styles.css'
 
-export const name = '@toolsetlink/dsh-hive'
+export const name = 'dsh-hive-link'
 
 export const inject = ['slots', 'locale', 'remote', 'remote.session']
 
@@ -29,14 +29,14 @@ interface ClientCtx {
 function installStyles(ctx: ClientCtx): void {
   ctx.effect(() => {
     if (typeof document === 'undefined') return
-    const existing = document.querySelector('style[data-dsh-hive]')
+    const existing = document.querySelector('style[data-dsh-hive-link]')
     if (existing !== null) existing.remove()
     const style = document.createElement('style')
-    style.setAttribute('data-dsh-hive', '')
+    style.setAttribute('data-dsh-hive-link', '')
     style.textContent = styles
     document.head.appendChild(style)
     return () => { style.remove() }
-  }, 'dsh-hive: styles')
+  }, 'dsh-hive-link: styles')
 }
 
 function registerSidebar(ctx: ClientCtx): () => void {
@@ -98,7 +98,7 @@ function registerSidebar(ctx: ClientCtx): () => void {
 
 export function apply(ctx: ClientCtx): void {
   installStyles(ctx)
-  ctx.effect(() => ctx.locale.register(NS, DICTS), 'dsh-hive: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, DICTS), 'dsh-hive-link: dictionaries')
 
   const label = (): string => ctx.locale.bind(NS)('tab.title')
   ctx.slots.inject('conversation.view', () => ctx.slots.register(
@@ -106,5 +106,5 @@ export function apply(ctx: ClientCtx): void {
     (props: { sessionId?: string }) => h(HiveFullView, { key: props.sessionId, client: ctx as never, sessionId: typeof props.sessionId === 'string' ? props.sessionId : '' }),
   ))
 
-  ctx.effect(() => registerSidebar(ctx), 'dsh-hive: sidebar tab')
+  ctx.effect(() => registerSidebar(ctx), 'dsh-hive-link: sidebar tab')
 }

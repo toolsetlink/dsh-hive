@@ -115,7 +115,7 @@ export function ReportOverlay({ snapshot, t, onClose, returnFocus }: ReportProps
         const url = URL.createObjectURL(blob)
         const anchor = document.createElement('a')
         anchor.href = url
-        anchor.download = `dsh-hive-report-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
+        anchor.download = `dsh-hive-link-report-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
         document.body.appendChild(anchor)
         anchor.click()
         anchor.remove()
@@ -136,7 +136,7 @@ export function ReportOverlay({ snapshot, t, onClose, returnFocus }: ReportProps
           <IconClose size={18} />
         </button>
         <header className="hv-report-head">
-          <div className="hv-report-eyebrow">HIVE  /  HARVEST</div>
+          <div className="hv-report-eyebrow">HIVE LINK  /  HARVEST</div>
           <h2 className="hv-report-title">{reportTitle}</h2>
           <div className="hv-report-mission">{snapshot.title}</div>
           <div className="hv-report-sub">

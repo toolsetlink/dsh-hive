@@ -1,6 +1,6 @@
 import { hiveProjectionDefinition } from './hive'
 
-export const name = '@toolsetlink/dsh-hive'
+export const name = 'dsh-hive-link'
 
 export const inject = ['sessionProjections']
 
@@ -21,11 +21,11 @@ export function apply(ctx: ProjectionHost): void {
       const thenable = registration as { then?: unknown }
       if (typeof thenable.then === 'function') {
         void Promise.resolve(registration).then(undefined, (error: unknown) => {
-          ctx.logger?.error?.('dsh-hive: failed to register the hive projection', error)
+          ctx.logger?.error?.('dsh-hive-link: failed to register the hive projection', error)
         })
       }
     }
   } catch (error) {
-    ctx.logger?.error?.('dsh-hive: failed to register the hive projection', error)
+    ctx.logger?.error?.('dsh-hive-link: failed to register the hive projection', error)
   }
 }

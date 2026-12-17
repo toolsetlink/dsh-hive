@@ -10,12 +10,11 @@ try {
   const [pkg] = JSON.parse(execFileSync('npm', [
     'pack', '--ignore-scripts', '--json', '--pack-destination', stage,
   ], { encoding: 'utf8' }))
-  const name = 'dsh-hive-' + pkg.version
-  const files = [name + '.tgz', name + '.zip']
-  await rename(resolve(stage, pkg.filename), resolve(stage, files[0]))
+  const name = pkg.name + '-' + pkg.version
+  const files = [pkg.filename, name + '.zip']
   execFileSync('tar', ['-xzf', files[0]], { cwd: stage })
-  await rename(resolve(stage, 'package'), resolve(stage, 'dsh-hive'))
-  execFileSync('zip', ['-Xqr', files[1], 'dsh-hive'], { cwd: stage })
+  await rename(resolve(stage, 'package'), resolve(stage, pkg.name))
+  execFileSync('zip', ['-Xqr', files[1], pkg.name], { cwd: stage })
 
   const sums = []
   for (const file of files) {

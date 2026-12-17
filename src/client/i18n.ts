@@ -1,4 +1,4 @@
-export const NS = 'dsh-hive'
+export const NS = 'dsh-hive-link'
 
 export const DICT_ZH: Record<string, string> = {
   'theme.fallback': '当前设备无法显示 3D，点选成员查看动态',
@@ -169,7 +169,7 @@ export const DICT_ZH: Record<string, string> = {
   'report.mvpLine': '{name} · {tokens} 蜜 · {tools} 次调用',
   'report.members': '同行成员',
   'report.memberLine': '{name} · 输出 {tokens} · 调用 {tools}',
-  'report.footer': 'dsh-hive · 蜂群',
+  'report.footer': 'Hive Link · 蜂群',
   'report.observedNote': '连击只统计实时观察到的动作。蜂蜜按输出 token 数计算。',
   'report.noTasks': '蜂后独自出发',
   'report.sectionMission': '任务',
@@ -220,7 +220,7 @@ export const DICT_EN: Record<string, string> = {
   'common.workerCode': 'Worker-{code}',
   'common.someone': 'a worker',
   'common.defaultTitle': 'Untitled mission',
-  'tab.title': 'Hive',
+  'tab.title': 'Hive Link',
   'sidebar.guideDescription': 'Watch live flights, replay a session and see the harvest',
   'verb.read': 'reading',
   'verb.scout': 'scouting',
@@ -354,7 +354,7 @@ export const DICT_EN: Record<string, string> = {
   'report.mvpLine': '{name} · {tokens} honey · {tools} calls',
   'report.members': 'Flight crew',
   'report.memberLine': '{name} · {tokens} out · {tools} calls',
-  'report.footer': 'dsh-hive · Hive',
+  'report.footer': 'Hive Link · dsh-hive-link',
   'report.observedNote': 'Combos count actions seen live. Honey counts output tokens.',
   'report.noTasks': 'Solo flight',
   'report.sectionMission': 'Mission',
@@ -365,8 +365,8 @@ export const DICT_EN: Record<string, string> = {
   'hud.inspector.step': 'Started another step',
   'hud.inspector.user': 'Received a message',
   'hud.inspector.home': 'Returned to the hive',
-  'app.name': 'Hive',
-  'app.commandCenter': 'Hive',
+  'app.name': 'Hive Link',
+  'app.commandCenter': 'Hive Link',
   'app.backToTab': 'Esc to go back',
 }
 

@@ -51,7 +51,7 @@ export function GardenView({ snapshot, clock, compact, selectedId, onPick, t }: 
     try {
       garden.current = mountGarden(canvas.current, labels.current, compact)
     } catch (error) {
-      console.warn('dsh-hive: 3D unavailable, showing the member list', error)
+      console.warn('dsh-hive-link: 3D unavailable, showing the member list', error)
       setFallback(true)
       return
     }
