@@ -1,0 +1,80 @@
+{
+  "name": "@toolsetlink/dsh-hive",
+  "version": "0.2.0",
+  "description": "Watch agents fly, forage and return to the hive. A 3D live view and session replay for DeepSeek Harness.",
+  "author": "toolsetlink",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/toolsetlink/dsh-hive.git"
+  },
+  "homepage": "https://github.com/toolsetlink/dsh-hive",
+  "bugs": {
+    "url": "https://github.com/toolsetlink/dsh-hive/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "multi-agent",
+    "replay"
+  ],
+  "packageManager": "pnpm@10.11.0",
+  "icon": "icon.svg",
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.3.0-rc.3 <0.4.0"
+  },
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "package": "pnpm typecheck && pnpm test && pnpm build && node scripts/package.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "0.180.0",
+    "esbuild": "^0.28.2",
+    "three": "0.180.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}

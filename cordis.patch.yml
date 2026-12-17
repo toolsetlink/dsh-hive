@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-hive
+      name: '@toolsetlink/dsh-hive'
