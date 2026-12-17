@@ -33,6 +33,7 @@ import { clamp, formatCompact, formatDuration, formatInt, truncate } from '../ut
 import type { HiveEvent } from '../../shared/hive'
 import { GardenIcon, GardenMark, GardenView } from './GardenView'
 import { ReportOverlay } from './ReportOverlay'
+import { SettingsButton } from './SettingsOverlay'
 
 export interface ClientCtxLike {
   get(name: string): unknown
@@ -62,7 +63,7 @@ function useClientT(client: ClientCtxLike): Translate {
   }, [client, version])
 }
 
-function useSwarm(client: ClientCtxLike, sessionId: string, priority: number) {
+export function useSwarm(client: ClientCtxLike, sessionId: string, priority: number) {
   const t = useClientT(client)
   const store = useMemo(() => new SwarmStore(client, sessionId, t), [client, sessionId, t])
   useEffect(() => {
@@ -74,7 +75,7 @@ function useSwarm(client: ClientCtxLike, sessionId: string, priority: number) {
   return { snapshot, t }
 }
 
-function useNow(intervalMs: number): number {
+export function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), intervalMs)
@@ -83,11 +84,11 @@ function useNow(intervalMs: number): number {
   return now
 }
 
-function useSoundPrefs() {
+export function useSoundPrefs() {
   return useSyncExternalStore(soundHub.subscribe, soundHub.getSnapshot, soundHub.getSnapshot)
 }
 
-function AnimatedNumber({ value, format, className, immediate }: { immediate?: boolean; value: number; format: (n: number) => string; className?: string }) {
+export function AnimatedNumber({ value, format, className, immediate }: { immediate?: boolean; value: number; format: (n: number) => string; className?: string }) {
   const [display, setDisplay] = useState(value)
   const current = useRef(value)
   useEffect(() => {
@@ -118,7 +119,7 @@ function AnimatedNumber({ value, format, className, immediate }: { immediate?: b
   return <span className={className}>{format(immediate ? value : display)}</span>
 }
 
-function clockOf(time: number): string {
+export function clockOf(time: number): string {
   try {
     return new Date(time).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
   } catch {
@@ -126,7 +127,7 @@ function clockOf(time: number): string {
   }
 }
 
-function statusOf(snapshot: SwarmSnapshot, t: Translate, now: number): { key: string; tone: string; label: string; anyRunning: boolean; combo: number; frenzy: boolean; stalled: boolean } {
+export function statusOf(snapshot: SwarmSnapshot, t: Translate, now: number): { key: string; tone: string; label: string; anyRunning: boolean; combo: number; frenzy: boolean; stalled: boolean } {
   const anyRunning = snapshot.agents.some(agent => agent.running)
   const combo = activeComboOf(snapshot, now)
   const frenzy = anyRunning && isFrenzy(combo)
@@ -140,7 +141,7 @@ function statusOf(snapshot: SwarmSnapshot, t: Translate, now: number): { key: st
   return { key: 'idle', tone: 'idle', label: t('hud.status.idle'), anyRunning, combo, frenzy, stalled }
 }
 
-function gardenNote(snapshot: SwarmSnapshot, t: Translate) {
+export function gardenNote(snapshot: SwarmSnapshot, t: Translate) {
   if (snapshot.phase === 'victory') return t('ticker.victory')
   const working = snapshot.agents.filter(agent => agent.running)
   if (working.length) return t('broadcast.busy', { names: working.map(agent => agent.displayName).join(' · ') })
@@ -148,14 +149,14 @@ function gardenNote(snapshot: SwarmSnapshot, t: Translate) {
   return t('broadcast.idleHint')
 }
 
-function taskTitleOf(task: SwarmSnapshot['tasks'][number], t: Translate): string {
+export function taskTitleOf(task: SwarmSnapshot['tasks'][number], t: Translate): string {
   const parts = [task.subject]
   if (task.ownerName !== undefined) parts.push(t('hud.tooltip.owner', { name: task.ownerName }))
   if (task.blocked) parts.push(t('hud.tooltip.blocked'))
   return parts.join(' · ')
 }
 
-function eventLineOf(event: HiveEvent, t: Translate): string {
+export function eventLineOf(event: HiveEvent, t: Translate): string {
   switch (event.kind) {
     case 'tool-start': {
       const verb = t(verbKeyOf(event.tool ?? 'tool'))
@@ -181,12 +182,16 @@ function eventLineOf(event: HiveEvent, t: Translate): string {
       return t('hud.inspector.step')
     case 'user':
       return t('hud.inspector.user')
+    case 'context':
+      return t('hud.inspector.context', { model: event.model ?? '—', window: event.window === undefined ? '—' : formatCompact(event.window) })
+    case 'compaction':
+      return t(event.pruned === true ? 'hud.inspector.pruned' : 'hud.inspector.compacted', { n: formatCompact(event.reclaimed ?? 0) })
     default:
       return event.kind
   }
 }
 
-function Badges({ snapshot, t, now }: { snapshot: SwarmSnapshot; t: Translate; now: number }) {
+export function Badges({ snapshot, t, now }: { snapshot: SwarmSnapshot; t: Translate; now: number }) {
   const badges: { key: string; titleKey: string }[] = []
   if (snapshot.bestCombo >= 35) badges.push({ key: 'badge.rapid', titleKey: 'badge.rapid.title' })
   if (snapshot.bestCombo >= 20) badges.push({ key: 'badge.frenzy', titleKey: 'badge.frenzy.title' })
@@ -202,7 +207,7 @@ function Badges({ snapshot, t, now }: { snapshot: SwarmSnapshot; t: Translate; n
   )
 }
 
-function WorkerInspector({ agent, t, now, onClose }: { agent: HiveAgentView; t: Translate; now: number; onClose: () => void }) {
+export function WorkerInspector({ agent, t, now, onClose }: { agent: HiveAgentView; t: Translate; now: number; onClose: () => void }) {
   const stalled = isStalled(agent, now)
   const stateKey = agent.failed ? 'hud.inspector.state.failed'
     : stalled ? 'hud.inspector.state.stalled'
@@ -276,7 +281,7 @@ function WorkerInspector({ agent, t, now, onClose }: { agent: HiveAgentView; t: 
   )
 }
 
-function chunkRows<T>(items: readonly T[], perRow: number): T[][] {
+export function chunkRows<T>(items: readonly T[], perRow: number): T[][] {
   const rows: T[][] = []
   for (let offset = 0; offset < items.length; offset += perRow) rows.push(items.slice(offset, offset + perRow))
   return rows
@@ -516,6 +521,7 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
           >
             {sound.enabled ? <IconSound size={15} /> : <IconSoundOff size={15} />}
           </button>}
+          {!clock && <SettingsButton t={t} />}
           {!clock && <button ref={reportButton} type="button" className="hv-pillbtn is-report" onClick={() => setReportOpen(true)} aria-label={t('hud.viewReport')} title={t('hud.viewReport')}>
             <IconScroll size={15} />
             <span>{t('hud.viewReport')}</span>
@@ -732,6 +738,7 @@ export function HiveMiniView({ client, sessionId = '' }: HiveViewProps) {
         >
           {sound.enabled ? <IconSound size={15} /> : <IconSoundOff size={15} />}
         </button>
+        <SettingsButton t={t} className="hv-icon-btn" />
       </header>
       <div className="hv-mini-stage">
         <GardenView snapshot={snapshot} clock={null} compact selectedId={picked} onPick={setPicked} t={t} />

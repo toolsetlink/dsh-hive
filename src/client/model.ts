@@ -1,4 +1,4 @@
-import type { HiveCounts, HiveEvent, HiveOpenCall } from '../shared/hive'
+import type { HiveCounts, HiveEvent, HiveFileStat, HiveMessage, HiveOpenCall } from '../shared/hive'
 import { asRecord, callsignCode, numOf, shortHash, textOf, truncate, type Rec } from './utils'
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string
@@ -17,10 +17,19 @@ export interface HiveAgentView {
   code: string
   tokensIn: number
   tokensOut: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  reasoningTokens: number
   toolCalls: number
   toolErrors: number
   writeOps: number
   assistantMessages: number
+  compactions: number
+  reclaimedTokens: number
+  contextWindow?: number
+  pressureTokens?: number
+  files: HiveFileStat[]
+  messages: HiveMessage[]
   open: HiveOpenCall[]
   recent: (HiveEvent & { at?: number })[]
   cut?: number
@@ -54,6 +63,8 @@ export interface HiveTotals {
   userMessages: number
   turns: number
   steps: number
+  compactions: number
+  reclaimedTokens: number
 }
 
 export interface FamilyView {
@@ -146,6 +157,7 @@ export function emptyTotals(): HiveTotals {
   return {
     inTokens: 0, outTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0,
     toolCalls: 0, toolErrors: 0, writeOps: 0, assistantMessages: 0, userMessages: 0, turns: 0, steps: 0,
+    compactions: 0, reclaimedTokens: 0,
   }
 }
 
@@ -165,7 +177,43 @@ function countsOf(value: unknown): Partial<HiveCounts> {
     steps: numOf(rec.steps),
     turns: numOf(rec.turns),
     writeOps: numOf(rec.writeOps),
+    compactions: numOf(rec.compactions),
+    reclaimedTokens: numOf(rec.reclaimedTokens),
   }
+}
+
+function messagesOf(value: unknown): HiveMessage[] {
+  if (!Array.isArray(value)) return []
+  const out: HiveMessage[] = []
+  for (const item of value) {
+    const rec = asRecord(item)
+    if (rec === null) continue
+    if (typeof rec.seq !== 'number' || typeof rec.time !== 'number') continue
+    const to = textOf(rec.to)
+    const text = textOf(rec.text)
+    out.push({ seq: rec.seq, time: rec.time, ...(to === undefined ? {} : { to }), ...(text === undefined ? {} : { text }) })
+  }
+  return out
+}
+
+function filesOf(value: unknown): HiveFileStat[] {
+  if (!Array.isArray(value)) return []
+  const out: HiveFileStat[] = []
+  for (const item of value) {
+    const rec = asRecord(item)
+    if (rec === null) continue
+    const path = textOf(rec.path)
+    const name = textOf(rec.name)
+    if (path === undefined || name === undefined) continue
+    out.push({
+      path,
+      name,
+      reads: numOf(rec.reads),
+      writes: numOf(rec.writes),
+      lastAt: numOf(rec.lastAt),
+    })
+  }
+  return out
 }
 
 function eventsOf(value: unknown): HiveEvent[] {
@@ -420,7 +468,11 @@ export function buildFamily(snapshot: unknown, sessionId: string, t: Translate):
     const recent = eventsOf(hive?.recent)
     const open = opensOf(hive?.open)
     const timeline = asRecord(row.projections.contextTimeline)
-    const model = textOf(timeline?.model)
+    const model = textOf(hive?.model) ?? textOf(timeline?.model)
+    const contextWindow = typeof hive?.contextWindow === 'number' && Number.isFinite(hive.contextWindow) && hive.contextWindow > 0
+      ? hive.contextWindow : undefined
+    const pressureTokens = typeof hive?.pressureTokens === 'number' && Number.isFinite(hive.pressureTokens) && hive.pressureTokens >= 0
+      ? hive.pressureTokens : undefined
     const agentFirst = typeof hive?.firstAt === 'number' && Number.isFinite(hive.firstAt) ? hive.firstAt : undefined
     const agentLast = typeof hive?.lastAt === 'number' && Number.isFinite(hive.lastAt) ? hive.lastAt : undefined
     const agent: HiveAgentView = {
@@ -437,10 +489,19 @@ export function buildFamily(snapshot: unknown, sessionId: string, t: Translate):
       code: callsignCode(id),
       tokensIn: counts.inTokens ?? 0,
       tokensOut: counts.outTokens ?? 0,
+      cacheReadTokens: counts.cacheReadTokens ?? 0,
+      cacheWriteTokens: counts.cacheWriteTokens ?? 0,
+      reasoningTokens: counts.reasoningTokens ?? 0,
       toolCalls: counts.toolCalls ?? 0,
       toolErrors: counts.toolErrors ?? 0,
       writeOps: counts.writeOps ?? 0,
       assistantMessages: counts.assistantMessages ?? 0,
+      compactions: counts.compactions ?? 0,
+      reclaimedTokens: counts.reclaimedTokens ?? 0,
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(pressureTokens === undefined ? {} : { pressureTokens }),
+      files: filesOf(hive?.files),
+      messages: messagesOf(hive?.messages),
       open,
       recent,
       departure: typeof hive?.departure === 'number' ? hive.departure : undefined,
@@ -462,6 +523,8 @@ export function buildFamily(snapshot: unknown, sessionId: string, t: Translate):
     totals.userMessages += counts.userMessages ?? 0
     totals.turns += counts.turns ?? 0
     totals.steps += counts.steps ?? 0
+    totals.compactions += counts.compactions ?? 0
+    totals.reclaimedTokens += counts.reclaimedTokens ?? 0
     if (agentFirst !== undefined && (firstAt === undefined || agentFirst < firstAt)) firstAt = agentFirst
     if (agentLast !== undefined && (lastAt === undefined || agentLast > lastAt)) lastAt = agentLast
   }

@@ -1,10 +1,14 @@
 import {
+  HIVE_FILES_MAX,
   HIVE_INFLIGHT_MAX,
+  HIVE_MESSAGES_MAX,
   HIVE_RECENT_MAX,
   emptyHiveCounts,
   type HiveCounts,
   type HiveEvent,
   type HiveEventKind,
+  type HiveFileStat,
+  type HiveMessage,
   type HiveOpenCall,
   type HiveState,
   type HiveTaskStatus,
@@ -13,14 +17,19 @@ import {
 const TARGET_MAX = 56
 const TASK_SUBJECT_MAX = 56
 const TOOL_NAME_MAX = 48
+const PATH_MAX = 120
+const FILE_NAME_MAX = 40
+const MESSAGE_PREVIEW_MAX = 120
 
 const WRITE_TOOL = /(^|[:_-])(write|edit|apply_patch|replace|create)([_-]|$)|str_replace_editor|apply_patch|write_file|edit_file/i
+const READ_TOOL = /^(read|read_image|read_file|view|cat)([_.:-]|$)/i
+const MESSAGE_TOOL = /send_message|team_message|send_to_agent/i
 
 export function initialHiveState(inheritedEventCount: unknown): HiveState {
   const cut = typeof inheritedEventCount === 'number' && Number.isFinite(inheritedEventCount) && inheritedEventCount > 0
     ? Math.floor(inheritedEventCount)
     : 0
-  return { cut, counts: emptyHiveCounts(), inFlight: {}, recent: [] }
+  return { cut, counts: emptyHiveCounts(), inFlight: {}, recent: [], files: [], messages: [] }
 }
 
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -78,6 +87,71 @@ export function toolTargetOf(tool: string, rawArguments: unknown): string | unde
 
 export function isWriteTool(tool: string): boolean {
   return WRITE_TOOL.test(tool)
+}
+
+export function isReadTool(tool: string): boolean {
+  return READ_TOOL.test(tool) && !isWriteTool(tool)
+}
+
+function parsedArgs(rawArguments: unknown): Record<string, unknown> | null {
+  if (typeof rawArguments !== 'string' || rawArguments.trim() === '') return null
+  try {
+    return recordOf(JSON.parse(rawArguments))
+  } catch {
+    return null
+  }
+}
+
+/** The file a tool call is aimed at, keeping more of the path than the HUD hint. */
+function filePathOf(args: Record<string, unknown>): string | undefined {
+  for (const key of ['file_path', 'filePath', 'path', 'target_file', 'targetFile', 'filename', 'file']) {
+    const value = textOf(args[key])
+    if (value !== undefined) return clip(value, PATH_MAX)
+  }
+  return undefined
+}
+
+function messagePreviewOf(args: Record<string, unknown>): { peer?: string; text?: string } {
+  const peer = textOf(args.agent) ?? textOf(args.to) ?? textOf(args.recipient) ?? textOf(args.target)
+  const text = textOf(args.message) ?? textOf(args.text)
+  return {
+    ...(peer === undefined ? {} : { peer: clip(peer, 48) }),
+    ...(text === undefined ? {} : { text: clip(text, MESSAGE_PREVIEW_MAX) }),
+  }
+}
+
+/**
+ * Fold one read/write hint into the bounded file ledger. The most active
+ * files win when the ledger is full; insertion order stays chronological.
+ */
+function mergeFile(
+  files: readonly HiveFileStat[],
+  path: string,
+  op: 'read' | 'write',
+  time: number,
+): HiveFileStat[] {
+  const existing = files.find(file => file.path === path)
+  const next: HiveFileStat = existing === undefined
+    ? { path, name: clip(basenameOf(path), FILE_NAME_MAX), reads: op === 'read' ? 1 : 0, writes: op === 'write' ? 1 : 0, lastAt: time }
+    : {
+        ...existing,
+        reads: existing.reads + (op === 'read' ? 1 : 0),
+        writes: existing.writes + (op === 'write' ? 1 : 0),
+        lastAt: time,
+      }
+  const merged = existing === undefined ? [...files, next] : files.map(file => file === existing ? next : file)
+  if (merged.length <= HIVE_FILES_MAX) return merged
+  const ranked = [...merged].sort((a, b) => (b.reads + b.writes * 2) - (a.reads + a.writes * 2) || b.lastAt - a.lastAt)
+  const keep = new Set(ranked.slice(0, HIVE_FILES_MAX))
+  return merged.filter(file => keep.has(file))
+}
+
+export function mergeFileEvent(
+  files: readonly HiveFileStat[],
+  event: Pick<HiveEvent, 'path' | 'fileOp' | 'time'>,
+): HiveFileStat[] {
+  if (event.path === undefined || event.fileOp === undefined) return files as HiveFileStat[]
+  return mergeFile(files, event.path, event.fileOp, event.time)
 }
 
 function appendRecent(recent: readonly HiveEvent[], event: HiveEvent): HiveEvent[] {
@@ -173,19 +247,72 @@ export function applyHiveEvent(state: HiveState, rawEvent: unknown): HiveState {
         cacheWriteTokens: state.counts.cacheWriteTokens + (finiteOf(usage.cacheWriteTokens) ?? 0),
         reasoningTokens: state.counts.reasoningTokens + (finiteOf(usage.reasoningTokens) ?? 0),
       }
+      const reported = recordOf(data.usage) !== null
+      const pressure = input + (finiteOf(usage.cacheReadTokens) ?? 0) + (finiteOf(usage.cacheWriteTokens) ?? 0)
+      if (reported) base.pressureTokens = pressure
       entry = eventOf(seq, time, 'assistant', {
         ...(input > 0 ? { inTokens: Math.round(input) } : {}),
         cacheReadTokens: finiteOf(usage.cacheReadTokens),
         cacheWriteTokens: finiteOf(usage.cacheWriteTokens),
         reasoningTokens: finiteOf(usage.reasoningTokens),
         ...(output > 0 ? { outTokens: Math.round(output) } : {}),
+        ...(reported ? { pressureTokens: pressure } : {}),
+        ...(base.contextWindow === undefined ? {} : { window: base.contextWindow }),
+      })
+      break
+    }
+    case 'request/context': {
+      const nextModel = textOf(data.model)
+      const window = finiteOf(data.contextWindow)
+      if (nextModel === undefined && window === undefined) return state
+      if (nextModel !== undefined) base.model = nextModel
+      if (window !== undefined) base.contextWindow = window
+      entry = eventOf(seq, time, 'context', {
+        ...(nextModel === undefined ? {} : { model: nextModel }),
+        ...(window === undefined ? {} : { window }),
+      })
+      break
+    }
+    case 'compaction/summary':
+    case 'compaction/prune': {
+      const reclaimed = finiteOf(data.shadowedTokenCount) ?? 0
+      const pruned = type === 'compaction/prune'
+      counts = {
+        ...state.counts,
+        ...(pruned ? {} : { compactions: state.counts.compactions + 1 }),
+        reclaimedTokens: state.counts.reclaimedTokens + reclaimed,
+      }
+      const pressure = state.pressureTokens === undefined ? undefined : Math.max(0, state.pressureTokens - reclaimed)
+      if (pressure !== undefined) base.pressureTokens = pressure
+      entry = eventOf(seq, time, 'compaction', {
+        reclaimed,
+        ...(pruned ? { pruned: true } : {}),
+        ...(pressure === undefined ? {} : { pressureTokens: pressure }),
+        ...(base.contextWindow === undefined ? {} : { window: base.contextWindow }),
       })
       break
     }
     case 'tool/call': {
       const tool = toolNameOf(data.name)
       const callId = textOf(data.callId) ?? `seq-${seq}`
-      const target = toolTargetOf(tool, data.arguments)
+      let target = toolTargetOf(tool, data.arguments)
+      const args = parsedArgs(data.arguments)
+      const message = args === null || !MESSAGE_TOOL.test(tool) ? undefined : messagePreviewOf(args)
+      if (message?.peer !== undefined && target === undefined) target = message.peer
+      if (message !== undefined) {
+        const nextMessage: HiveMessage = {
+          seq,
+          time,
+          ...(message.peer === undefined ? {} : { to: message.peer }),
+          ...(message.text === undefined ? {} : { text: message.text }),
+        }
+        base.messages = [...state.messages, nextMessage].slice(-HIVE_MESSAGES_MAX)
+      }
+      const filePath = args === null ? undefined : filePathOf(args)
+      const fileOp = filePath === undefined ? undefined : isWriteTool(tool) ? 'write' as const : isReadTool(tool) ? 'read' as const : undefined
+      if (filePath !== undefined && fileOp !== undefined) {
+        base.files = mergeFile(state.files, filePath, fileOp, time)
+      }
       const opens = { ...state.inFlight }
       delete opens[callId]
       opens[callId] = { callId, time, tool, ...(target === undefined ? {} : { target }) }
@@ -195,7 +322,13 @@ export function applyHiveEvent(state: HiveState, rawEvent: unknown): HiveState {
         toolCalls: state.counts.toolCalls + 1,
         ...(isWriteTool(tool) ? { writeOps: state.counts.writeOps + 1 } : {}),
       }
-      entry = eventOf(seq, time, 'tool-start', { tool, callId, ...(target === undefined ? {} : { target }) })
+      entry = eventOf(seq, time, 'tool-start', {
+        tool,
+        callId,
+        ...(target === undefined ? {} : { target }),
+        ...(message?.text === undefined ? {} : { text: message.text }),
+        ...(filePath === undefined || fileOp === undefined ? {} : { path: filePath, fileOp }),
+      })
       break
     }
     case 'tool/result': {

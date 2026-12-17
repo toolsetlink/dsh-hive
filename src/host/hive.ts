@@ -28,6 +28,14 @@ const hiveEventSchema = z.object({
   label: z.string().optional(),
   role: z.string().optional(),
   phase: z.string().optional(),
+  window: z.number().int().positive().optional(),
+  pressureTokens: z.number().int().nonnegative().optional(),
+  model: z.string().optional(),
+  reclaimed: z.number().int().nonnegative().optional(),
+  pruned: z.boolean().optional(),
+  path: z.string().optional(),
+  fileOp: z.enum(['read', 'write']).optional(),
+  text: z.string().optional(),
 }).passthrough()
 
 const countsSchema = z.object({
@@ -43,6 +51,8 @@ const countsSchema = z.object({
   steps: z.number().int().nonnegative(),
   turns: z.number().int().nonnegative(),
   writeOps: z.number().int().nonnegative(),
+  compactions: z.number().int().nonnegative(),
+  reclaimedTokens: z.number().int().nonnegative(),
 }).passthrough()
 
 const openCallSchema = z.object({
@@ -50,6 +60,21 @@ const openCallSchema = z.object({
   time: z.number().nonnegative(),
   tool: z.string(),
   target: z.string().optional(),
+}).passthrough()
+
+const fileSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  reads: z.number().int().nonnegative(),
+  writes: z.number().int().nonnegative(),
+  lastAt: z.number().nonnegative(),
+}).passthrough()
+
+const messageSchema = z.object({
+  seq: z.number().int().nonnegative(),
+  time: z.number().nonnegative(),
+  to: z.string().optional(),
+  text: z.string().optional(),
 }).passthrough()
 
 export const hiveStateSchema = z.object({
@@ -60,6 +85,11 @@ export const hiveStateSchema = z.object({
   counts: countsSchema,
   inFlight: z.record(z.string(), openCallSchema),
   recent: z.array(hiveEventSchema),
+  contextWindow: z.number().int().positive().optional(),
+  pressureTokens: z.number().int().nonnegative().optional(),
+  model: z.string().optional(),
+  files: z.array(fileSchema),
+  messages: z.array(messageSchema),
 }).passthrough()
 
 export const hiveViewSchema = z.object({
@@ -71,6 +101,11 @@ export const hiveViewSchema = z.object({
   counts: countsSchema,
   open: z.array(openCallSchema),
   recent: z.array(hiveEventSchema),
+  contextWindow: z.number().int().positive().optional(),
+  pressureTokens: z.number().int().nonnegative().optional(),
+  model: z.string().optional(),
+  files: z.array(fileSchema),
+  messages: z.array(messageSchema),
 }).passthrough()
 
 export function hiveViewOf(state: HiveState): HiveView {
@@ -83,12 +118,17 @@ export function hiveViewOf(state: HiveState): HiveView {
     counts: state.counts,
     open: Object.values(state.inFlight).sort((a, b) => a.time - b.time),
     recent: state.recent,
+    ...(state.contextWindow === undefined ? {} : { contextWindow: state.contextWindow }),
+    ...(state.pressureTokens === undefined ? {} : { pressureTokens: state.pressureTokens }),
+    ...(state.model === undefined ? {} : { model: state.model }),
+    files: state.files,
+    messages: state.messages,
   }
 }
 
 export const hiveProjectionDefinition = {
   key: 'hive',
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema: hiveStateSchema,
   init: (_header: unknown, inheritedEventCount: unknown) => initialHiveState(inheritedEventCount),
   apply: applyHiveEvent,

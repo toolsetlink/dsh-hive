@@ -10,12 +10,15 @@ import {
 import { formatCompact, formatDuration, formatInt } from '../utils'
 import { reportElapsedOf, reportImageBlob, reportIsLive, reportPlainText } from '../reportImage'
 import { IconClose, IconScroll } from '../icons'
+import { cacheHitPercentOfTotals, familyFilesOf, familyMessagesOf } from '../atlas'
 
 interface ReportProps {
   snapshot: SwarmSnapshot
   t: Translate
   onClose: () => void
   returnFocus?: MutableRefObject<HTMLElement | null>
+  /** Show the extra Atlas ledger (compactions, cache, field, messages). */
+  rich?: boolean
 }
 
 function ReportStat({ label, value, gold }: { label: string; value: string; gold?: boolean }) {
@@ -43,7 +46,7 @@ function fallbackCopy(text: string): boolean {
   }
 }
 
-export function ReportOverlay({ snapshot, t, onClose, returnFocus }: ReportProps) {
+export function ReportOverlay({ snapshot, t, onClose, returnFocus, rich }: ReportProps) {
   const [note, setNote] = useState<'copied' | 'requested' | 'failed' | null>(null)
   const closeRef = useRef<HTMLButtonElement | null>(null)
   const layerRef = useRef<HTMLDivElement | null>(null)
@@ -127,6 +130,9 @@ export function ReportOverlay({ snapshot, t, onClose, returnFocus }: ReportProps
     })
   }
   const live = reportIsLive(snapshot)
+  const richCache = cacheHitPercentOfTotals(snapshot.totals)
+  const richFiles = rich === true ? familyFilesOf(snapshot.agents).length : 0
+  const richMessages = rich === true ? familyMessagesOf(snapshot.agents).length : 0
   const reportTitle = t(live ? 'report.titleLive' : 'report.title')
   const reportSubtitle = t(!live ? 'report.subtitle' : snapshot.phase === 'idle' ? 'report.idle' : 'report.subtitleLive')
   return (
@@ -163,6 +169,15 @@ export function ReportOverlay({ snapshot, t, onClose, returnFocus }: ReportProps
           <span>{t('report.stats.elapsed')} · {formatDuration(elapsed)}</span>
           <span>{t('theme.tasks')} · {snapshot.tasks.length > 0 ? `${done}/${snapshot.tasks.length}` : snapshot.agents.length > 1 ? t('hud.stat.noBoard') : t('report.noTasks')}</span>
         </div>
+        {rich === true ? (
+          <div className="hv-report-stats hv-report-stats-rich">
+            <ReportStat label={t('report.stats.compactions')} value={formatInt(snapshot.totals.compactions)} />
+            <ReportStat label={t('report.stats.reclaimed')} value={formatCompact(snapshot.totals.reclaimedTokens)} />
+            <ReportStat label={t('report.stats.cache')} value={richCache === undefined ? '—' : `${Math.round(richCache)}%`} />
+            <ReportStat label={t('report.stats.files')} value={formatInt(richFiles)} />
+            <ReportStat label={t('report.stats.messages')} value={formatInt(richMessages)} />
+          </div>
+        ) : null}
         <div className="hv-report-lower">
           <div className="hv-report-card is-mvp">
             <div className="hv-report-card-title">{t('report.mvp')}</div>

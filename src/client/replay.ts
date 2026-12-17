@@ -1,5 +1,5 @@
-import { applyHiveEvent, initialHiveState, isWriteTool } from '../shared/fold'
-import { HIVE_RECENT_MAX, type HiveEvent } from '../shared/hive'
+import { applyHiveEvent, initialHiveState, isWriteTool, mergeFileEvent } from '../shared/fold'
+import { HIVE_MESSAGES_MAX, HIVE_RECENT_MAX, type HiveEvent } from '../shared/hive'
 import {
   COMBO_WINDOW_MS, TICKER_MAX, emptyTotals, isScoringKind, treeTasksOf, verbKeyOf,
   type Broadcast, type HiveAgentView, type HiveTaskView, type SwarmSnapshot, type Translate,
@@ -110,8 +110,9 @@ function blankAgent(agent: HiveAgentView): HiveAgentView {
   return {
     id: agent.id, displayName: agent.displayName, label: agent.label, code: agent.code,
     hue: agent.hue, isLead: agent.isLead, parentId: agent.parentId, updatedAt: 0,
-    running: false, failed: false, tokensIn: 0, tokensOut: 0, toolCalls: 0,
-    toolErrors: 0, writeOps: 0, assistantMessages: 0, open: [], recent: [],
+    running: false, failed: false, tokensIn: 0, tokensOut: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, toolCalls: 0,
+    toolErrors: 0, writeOps: 0, assistantMessages: 0, compactions: 0, reclaimedTokens: 0,
+    files: [], messages: [], open: [], recent: [],
   }
 }
 
@@ -197,6 +198,10 @@ function advance(prev: SwarmSnapshot, { at, agent, event, tasks = prev.tasks, ch
         next.writeOps++
       }
       next.open = [...next.open, { callId: event.callId!, tool, time: event.time, target: event.target }]
+      if (event.path !== undefined && event.fileOp !== undefined) next.files = mergeFileEvent(next.files, event)
+      if (event.text !== undefined) {
+        next.messages = [...next.messages, { seq: event.seq, time: event.time, ...(event.target === undefined ? {} : { to: event.target }), text: event.text }].slice(-HIVE_MESSAGES_MAX)
+      }
       tone = 'tool'
       text = t('ticker.tool', { agent: name, verb: t(verbKeyOf(tool)), target: event.target ?? tool })
       break
@@ -228,8 +233,29 @@ function advance(prev: SwarmSnapshot, { at, agent, event, tasks = prev.tasks, ch
       totals.cacheReadTokens += event.cacheReadTokens ?? 0
       totals.cacheWriteTokens += event.cacheWriteTokens ?? 0
       totals.reasoningTokens += event.reasoningTokens ?? 0
+      if (event.pressureTokens !== undefined) next.pressureTokens = event.pressureTokens
+      if (event.window !== undefined) next.contextWindow = event.window
       tone = 'success'
       text = t(event.outTokens ? 'ticker.assistant' : 'ticker.assistantZero', { agent: name, honey: formatCompact(event.outTokens ?? 0) })
+      break
+    }
+    case 'context': {
+      if (event.model !== undefined) next.model = event.model
+      if (event.window !== undefined) next.contextWindow = event.window
+      text = t('ticker.context', { window: formatCompact(event.window ?? 0) })
+      break
+    }
+    case 'compaction': {
+      const reclaimed = Math.round(event.reclaimed ?? 0)
+      totals.reclaimedTokens += reclaimed
+      next.reclaimedTokens += reclaimed
+      if (event.pruned !== true) {
+        totals.compactions += 1
+        next.compactions += 1
+      }
+      if (event.pressureTokens !== undefined) next.pressureTokens = event.pressureTokens
+      tone = 'info'
+      text = t(event.pruned === true ? 'ticker.pruned' : 'ticker.compacted', { honey: formatCompact(reclaimed) })
       break
     }
     case 'team-mode': teamEnabled = !!event.enabled; break

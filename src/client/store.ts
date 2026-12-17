@@ -50,6 +50,7 @@ const EMPTY_FAMILY: FamilyView = {
   totals: {
     inTokens: 0, outTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0,
     toolCalls: 0, toolErrors: 0, writeOps: 0, assistantMessages: 0, userMessages: 0, turns: 0, steps: 0,
+    compactions: 0, reclaimedTokens: 0,
   },
 }
 
@@ -393,6 +394,19 @@ export class SwarmStore {
         if (event.reason === 'error') {
           this.pushBroadcast(now, this.t('ticker.turnFailed', { agent: agent.displayName }), 'error', agent.id)
         }
+        break
+      }
+      case 'context': {
+        this.pushBroadcast(now, this.t('ticker.context', { window: formatCompact(event.window ?? 0) }), 'info', agent.id)
+        break
+      }
+      case 'compaction': {
+        this.pushBroadcast(
+          now,
+          this.t(event.pruned === true ? 'ticker.pruned' : 'ticker.compacted', { honey: formatCompact(event.reclaimed ?? 0) }),
+          'info',
+          agent.id,
+        )
         break
       }
       default:

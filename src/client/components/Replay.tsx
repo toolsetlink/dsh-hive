@@ -3,6 +3,7 @@ import { makeReplay, readFlights, positionAt, type PlaybackClock } from '../repl
 import type { ClientHost } from '../store'
 import type { SwarmSnapshot, Translate } from '../model'
 import { GardenIcon } from './GardenView'
+import { getReplaySpeed } from '../preferences'
 
 interface Tape {
   timeline: ReturnType<typeof makeReplay>
@@ -42,7 +43,7 @@ export function useReplay(client: ClientHost, live: SwarmSnapshot, t: Translate)
       const timeline = makeReplay(live, records, t)
       setMessage('')
       setTape({ timeline, partial })
-      setClock({ position: 0, speed: 1, duration: timeline.duration, stamp: performance.now(), playing: true })
+      setClock({ position: 0, speed: getReplaySpeed(), duration: timeline.duration, stamp: performance.now(), playing: true })
     } catch {
       if (!signal.aborted) setMessage(t('replay.unavailable'))
     }

@@ -1,10 +1,14 @@
 export const HIVE_PROJECTION_KEY = 'hive'
 
-export const HIVE_VIEW_VERSION = 1
+export const HIVE_VIEW_VERSION = 2
 
 export const HIVE_RECENT_MAX = 32
 
 export const HIVE_INFLIGHT_MAX = 64
+
+export const HIVE_FILES_MAX = 24
+
+export const HIVE_MESSAGES_MAX = 12
 
 export type HiveTaskStatus = 'pending' | 'in_progress' | 'completed'
 
@@ -21,6 +25,8 @@ export type HiveEventKind =
   | 'team-task'
   | 'task-tree'
   | 'subagent'
+  | 'context'
+  | 'compaction'
 
 export interface HiveCounts {
   inTokens: number
@@ -35,6 +41,25 @@ export interface HiveCounts {
   steps: number
   turns: number
   writeOps: number
+  compactions: number
+  reclaimedTokens: number
+}
+
+/** One file the hive has touched, folded from tool arguments. */
+export interface HiveFileStat {
+  path: string
+  name: string
+  reads: number
+  writes: number
+  lastAt: number
+}
+
+/** One inter-agent message the hive has observed. */
+export interface HiveMessage {
+  seq: number
+  time: number
+  to?: string
+  text?: string
 }
 
 export interface HiveEvent {
@@ -67,6 +92,22 @@ export interface HiveEvent {
   label?: string
   role?: string
   phase?: string
+  /** Context window size advertised for the route at this moment. */
+  window?: number
+  /** Provider-reported prompt size (uncached input + cache traffic). */
+  pressureTokens?: number
+  /** Model id of the route that produced this event. */
+  model?: string
+  /** Heuristic tokens reclaimed by a compaction or prune. */
+  reclaimed?: number
+  /** Whether a compaction event was a model-free prune. */
+  pruned?: boolean
+  /** File path touched by a tool call (bounded). */
+  path?: string
+  /** Whether the touched file was read or written. */
+  fileOp?: 'read' | 'write'
+  /** Short preview of an inter-agent message. */
+  text?: string
 }
 
 export interface HiveOpenCall {
@@ -85,6 +126,11 @@ export interface HiveView {
   counts: HiveCounts
   open: HiveOpenCall[]
   recent: HiveEvent[]
+  contextWindow?: number
+  pressureTokens?: number
+  model?: string
+  files: HiveFileStat[]
+  messages: HiveMessage[]
 }
 
 export interface HiveState {
@@ -95,6 +141,11 @@ export interface HiveState {
   counts: HiveCounts
   inFlight: Record<string, HiveOpenCall>
   recent: HiveEvent[]
+  contextWindow?: number
+  pressureTokens?: number
+  model?: string
+  files: HiveFileStat[]
+  messages: HiveMessage[]
 }
 
 export function emptyHiveCounts(): HiveCounts {
@@ -111,5 +162,7 @@ export function emptyHiveCounts(): HiveCounts {
     steps: 0,
     turns: 0,
     writeOps: 0,
+    compactions: 0,
+    reclaimedTokens: 0,
   }
 }
