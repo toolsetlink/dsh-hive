@@ -1,10 +1,26 @@
 import { hiveProjectionDefinition } from './hive'
+import { versionRoute } from './version'
 
 export const name = 'dsh-hive-link'
 
 export const inject = ['sessionProjections']
 
+interface VersionConnection {
+  fetch?: {
+    register(route: {
+      path: string
+      methods: string[]
+      requestBody: 'buffered'
+      fetch: () => Promise<Response>
+    }): (() => void) | void
+  }
+}
+
 interface ProjectionHost {
+  inject?(deps: string[], callback: (ctx: {
+    get(name: 'connection'): VersionConnection | undefined
+    effect(setup: () => (() => void) | void, label?: string): unknown
+  }) => void): unknown
   sessionProjections: {
     register(definition: unknown): unknown
   }
@@ -28,4 +44,12 @@ export function apply(ctx: ProjectionHost): void {
   } catch (error) {
     ctx.logger?.error?.('dsh-hive-link: failed to register the hive projection', error)
   }
+  ctx.inject?.(['connection'], scope => {
+    const routes = scope.get('connection')?.fetch
+    if (!routes) return
+    const fetch = versionRoute()
+    scope.effect(() => routes.register({
+      path: '/api/dsh-hive-link/version', methods: ['POST'], requestBody: 'buffered', fetch,
+    }), 'dsh-hive-link: version route')
+  })
 }

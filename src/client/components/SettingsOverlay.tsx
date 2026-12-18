@@ -4,16 +4,7 @@ import { createPortal } from 'react-dom'
 import { soundHub } from '../audio'
 import type { Translate } from '../model'
 import { IconClose, IconSettings } from '../icons'
-import {
-  getReplaySpeed,
-  HIVE_THEMES,
-  REPLAY_SPEEDS,
-  resetHivePreferences,
-  setHiveTheme,
-  setReplaySpeed,
-  useHiveTheme,
-  type HiveTheme,
-} from '../preferences'
+import { DEFAULT_REPLAY_SPEED, getReplaySpeed, REPLAY_SPEEDS, setReplaySpeed } from '../preferences'
 
 function useSoundPrefs() {
   return useSyncExternalStore(soundHub.subscribe, soundHub.getSnapshot, soundHub.getSnapshot)
@@ -25,24 +16,7 @@ interface SettingsOverlayProps {
   returnFocus?: MutableRefObject<HTMLElement | null>
 }
 
-function ThemePreview({ theme }: { theme: HiveTheme }) {
-  if (theme === 'atlas') {
-    return (
-      <span className="hv-theme-preview is-atlas" aria-hidden="true">
-        <i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i />
-      </span>
-    )
-  }
-  return (
-    <span className="hv-theme-preview is-garden" aria-hidden="true">
-      <i /><i /><i />
-      <b />
-    </span>
-  )
-}
-
 export function SettingsOverlay({ t, onClose, returnFocus }: SettingsOverlayProps) {
-  const theme = useHiveTheme()
   const sound = useSoundPrefs()
   const [speed, setSpeed] = useState<number>(() => getReplaySpeed())
   const closeRef = useRef<HTMLButtonElement | null>(null)
@@ -101,17 +75,14 @@ export function SettingsOverlay({ t, onClose, returnFocus }: SettingsOverlayProp
     }
   }
 
-  const chooseTheme = (next: HiveTheme): void => { setHiveTheme(next) }
   const changeSpeed = (next: number): void => {
     setSpeed(next)
     setReplaySpeed(next)
   }
   const reset = (): void => {
-    resetHivePreferences()
     soundHub.setEnabled(false)
     soundHub.setVolume(0.6)
-    setSpeed(1)
-    setReplaySpeed(1)
+    changeSpeed(DEFAULT_REPLAY_SPEED)
   }
 
   return (
@@ -126,34 +97,6 @@ export function SettingsOverlay({ t, onClose, returnFocus }: SettingsOverlayProp
           <h2 id="hv-settings-title" className="hv-settings-title">{t('settings.title')}</h2>
           <p className="hv-settings-lead">{t('settings.lead')}</p>
         </header>
-
-        <section className="hv-settings-section" aria-labelledby="hv-settings-theme">
-          <div className="hv-settings-sectionhead">
-            <h3 id="hv-settings-theme">{t('settings.theme')}</h3>
-            <p>{t('settings.theme.hint')}</p>
-          </div>
-          <div className="hv-theme-choices" role="radiogroup" aria-label={t('settings.theme')}>
-            {HIVE_THEMES.map(id => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={theme === id}
-                className={`hv-theme-choice is-${id}${theme === id ? ' is-active' : ''}`}
-                onClick={() => chooseTheme(id)}
-              >
-                <ThemePreview theme={id} />
-                <span className="hv-theme-choice-body">
-                  <span className="hv-theme-choice-title">
-                    <strong>{t(`settings.theme.${id}`)}</strong>
-                    {theme === id ? <em>{t('settings.currentTheme')}</em> : null}
-                  </span>
-                  <span className="hv-theme-choice-desc">{t(`settings.theme.${id}.desc`)}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
 
         <section className="hv-settings-section" aria-label={t('settings.sound')}>
           <div className="hv-settings-row">

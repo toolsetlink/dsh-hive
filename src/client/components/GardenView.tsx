@@ -1,6 +1,7 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { mountGarden, type GardenFrame } from '../garden'
 import { gardenAgents } from '../flight'
+import type { GardenObject } from '../amberScene'
 import type { Translate } from '../model'
 
 const icons = {
@@ -34,7 +35,7 @@ export function GardenMark() {
   </svg>
 }
 
-export function GardenView({ snapshot, clock, compact, selectedId, onPick, t }: GardenFrame & {
+export function GardenView({ snapshot, clock, compact, selectedId, onPick, t, amber }: GardenFrame & {
   compact: boolean
   selectedId: string | null
   onPick: (id: string | null) => void
@@ -42,6 +43,7 @@ export function GardenView({ snapshot, clock, compact, selectedId, onPick, t }: 
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const labels = useRef<HTMLDivElement>(null)
+  const spots = useRef<HTMLDivElement>(null)
   const garden = useRef<ReturnType<typeof mountGarden> | null>(null)
   const drag = useRef({ x: 0, y: 0, moved: false })
   const [fallback, setFallback] = useState(false)
@@ -49,7 +51,7 @@ export function GardenView({ snapshot, clock, compact, selectedId, onPick, t }: 
   useEffect(() => {
     if (!canvas.current || !labels.current) return
     try {
-      garden.current = mountGarden(canvas.current, labels.current, compact)
+      garden.current = mountGarden(canvas.current, labels.current, compact, spots.current)
     } catch (error) {
       console.warn('dsh-hive-link: 3D unavailable, showing the member list', error)
       setFallback(true)
@@ -63,8 +65,12 @@ export function GardenView({ snapshot, clock, compact, selectedId, onPick, t }: 
       garden.current?.destroy()
       garden.current = null
     }
-  }, [compact, fallback])
-  useEffect(() => { garden.current?.update({ snapshot, clock }) }, [snapshot, clock, compact])
+  }, [compact, fallback, !!amber])
+  useEffect(() => { garden.current?.update({ snapshot, clock, amber }) }, [snapshot, clock, compact, amber])
+  function open(spot: GardenObject) {
+    garden.current?.tap(spot)
+    amber?.open(spot)
+  }
   if (fallback) return (
     <div className="hv-garden-fallback">
       <small>{t('theme.fallback')}</small>
@@ -96,7 +102,13 @@ export function GardenView({ snapshot, clock, compact, selectedId, onPick, t }: 
         <path d="M87 116q2 10 10 11-8 1-10 11-2-10-10-11 8-1 10-11M853 261q2 10 10 11-8 1-10 11-2-10-10-11 8-1 10-11" fill="#ffb919"/>
       </svg>}
       <canvas ref={canvas} aria-hidden="true" />
-      <div className={`hv-bees${agents.length > 5 || compact ? ' is-dense' : ''}`} ref={labels}>
+      {amber && <div ref={spots} className="ha-spots" onPointerDown={e => e.stopPropagation()}>
+        <button type="button" title={t('atlas.comb.title')} aria-label={t('atlas.comb.title')} onClick={() => open('hive')}/>
+        <button type="button" hidden={!amber.letter} title={t('amber.post')} aria-label={t('amber.post')} onClick={() => open('post')}/>
+        {amber.flowers.map((f, i) => <button key={f.path} type="button" title={f.path}
+          aria-label={f.path} onClick={() => open(i)} />)}
+      </div>}
+      <div className={`hv-bees${agents.length > 5 ? ' is-dense' : ''}`} ref={labels}>
         {agents.map(agent => (
           <button key={agent.id} type="button" className={`hv-bee${agent.running ? ' is-working' : ''}`}
             aria-label={t('hud.inspector.openAgent', { name: agent.displayName })}
@@ -105,17 +117,19 @@ export function GardenView({ snapshot, clock, compact, selectedId, onPick, t }: 
               event.stopPropagation()
               event.currentTarget.setPointerCapture(event.pointerId)
             }}
-            onClick={() => onPick(agent.id)}>
+            onClick={() => { if (amber) garden.current?.greet(agent.id); onPick(agent.id) }}>
             <span><b>{agent.displayName}</b></span>
+            {agent.isLead && amber?.greeting && !compact && !selectedId &&
+              <small className="ha-greeting">{amber.greeting}</small>}
           </button>
         ))}
       </div>
-      {!compact && <div className="hv-orbit" onPointerDown={event => event.stopPropagation()}>
-        <span>{t('theme.hint')}</span>
+      <div className="hv-orbit" onPointerDown={event => event.stopPropagation()}>
+        <span>{t('amber.hint')}</span>
         <button type="button" className="hv-icon-btn" title={t('theme.reset')} aria-label={t('theme.reset')} onClick={() => garden.current?.reset()}>
           <GardenIcon name="reset" />
         </button>
-      </div>}
+      </div>
     </div>
   )
 }

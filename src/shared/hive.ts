@@ -26,6 +26,7 @@ export type HiveEventKind =
   | 'task-tree'
   | 'subagent'
   | 'context'
+  | 'surface'
   | 'compaction'
 
 export interface HiveCounts {

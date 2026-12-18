@@ -15,13 +15,6 @@ export interface ContextBreakdownValue {
   messageTokens?: number
 }
 
-export interface TokenUsageValue {
-  uncachedInputTokens?: number
-  outputTokens?: number
-  cacheReadTokens?: number
-  cacheWriteTokens?: number
-}
-
 export interface SessionStatsValue {
   turns?: number
   steps?: number
@@ -51,9 +44,13 @@ export interface GoalValue {
 }
 
 export interface AtlasProjectionValues {
+  timeline?: {
+    contextWindow?: number
+    maxOutputTokens?: number
+    current?: { system?: number; tools?: number; inject?: number; skill?: number; tool?: number; user?: number; assistant?: number; total?: number }
+  }
   pressure?: ContextPressureValue
   breakdown?: ContextBreakdownValue
-  usage?: TokenUsageValue
   stats?: SessionStatsValue
   outline?: OutlineTurn[]
   goal?: GoalValue | null
@@ -63,7 +60,15 @@ export interface ContextFacts {
   window?: number
   used?: number
   percent?: number
-  breakdown?: { system: number; tools: number; message: number }
+  reserve?: number
+  breakdown?: { system: number; tools: number; message: number; injection?: number }
+}
+
+// The standard DSH compaction policy. Custom thresholds are not part of contextPressure.
+export function estimatedReserve(window?: number, maxOutput?: number) {
+  if (!window || maxOutput === undefined || !Number.isFinite(maxOutput) || maxOutput < 0) return undefined
+  const limit = Math.min(Math.floor(window * 0.8), window - maxOutput - 65536)
+  return limit > 0 ? window - limit : undefined
 }
 
 function pos(value: unknown): number | undefined {
@@ -74,8 +79,10 @@ export function contextFactsOf(agent: HiveAgentView, projections: AtlasProjectio
   const detailed = projectedAgentId !== undefined && projectedAgentId === agent.id
   const pressure = detailed ? projections.pressure : undefined
   const breakdown = detailed ? projections.breakdown : undefined
-  const window = pos(pressure?.contextWindow) ?? agent.contextWindow
-  const used = pos(pressure?.projectedTokens) ?? pos(pressure?.pressureTokens) ?? agent.pressureTokens
+  const timeline = detailed ? projections.timeline : undefined
+  const current = timeline?.current
+  const window = pos(pressure?.contextWindow) ?? agent.contextWindow ?? pos(timeline?.contextWindow)
+  const used = pos(pressure?.projectedTokens) ?? pos(pressure?.pressureTokens) ?? agent.pressureTokens ?? pos(current?.total)
   const percent = window !== undefined && window > 0 && used !== undefined ? used / window * 100 : undefined
   const facts: ContextFacts = {
     ...(window === undefined ? {} : { window }),
@@ -90,6 +97,21 @@ export function contextFactsOf(agent: HiveAgentView, projections: AtlasProjectio
       facts.breakdown = { system, tools, message }
     }
   }
+  if (current && used !== undefined) {
+    const system = pos(current.system)
+    const tools = pos(current.tools)
+    const total = pos(current.total)
+    if (!facts.breakdown && system !== undefined && tools !== undefined && total !== undefined && total > 0) {
+      facts.breakdown = { system, tools, message: Math.max(0, total - system - tools) }
+    }
+    const injected = (pos(current.inject) ?? 0) + (pos(current.skill) ?? 0)
+    const messages = injected + (pos(current.user) ?? 0) + (pos(current.assistant) ?? 0) + (pos(current.tool) ?? 0)
+    if (facts.breakdown && messages > 0 && current.inject !== undefined) {
+      facts.breakdown.injection = Math.round(facts.breakdown.message * injected / messages)
+    }
+  }
+  const reserve = estimatedReserve(window, timeline?.maxOutputTokens)
+  if (reserve !== undefined) facts.reserve = reserve
   return facts
 }
 

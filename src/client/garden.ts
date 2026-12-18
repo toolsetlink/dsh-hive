@@ -8,6 +8,7 @@ import { flightOf, flightPoint, gardenAgents, GARDEN_LIMIT, swarmPoses } from '.
 import { jarStateOf, type SwarmSnapshot } from './model'
 import { positionAt, type PlaybackClock } from './replay'
 import { clamp } from './utils'
+import { bringGardenToLife, type AmberScene, type GardenObject, type Plot } from './amberScene'
 
 const tau = Math.PI * 2
 
@@ -42,7 +43,7 @@ function shadowMap() {
   return new CanvasTexture(canvas)
 }
 
-function gardenModels() {
+function gardenModels(lively: boolean) {
   const sphere = new SphereGeometry(1, 32, 20)
   const detail = new SphereGeometry(1, 16, 10)
   const batches: InstancedMesh[] = []
@@ -109,6 +110,7 @@ function gardenModels() {
 
   function bee(lead: boolean) {
     const body = new Group()
+    const eyes = lively ? new Group() : body
     const wings = []
     oval(body, lemon, 0, 0, 0.34, 0.67, 0.62, 0.6)
     oval(body, cocoa, 0, -0.035, -0.12, 0.652, 0.603, 0.44)
@@ -117,8 +119,8 @@ function gardenModels() {
     oval(body, gold, 0, -0.06, -0.78, 0.35, 0.33, 0.27)
     part(body, smile, cocoa, 0, -0.106, 0.925)
     for (const s of [-1, 1]) {
-      oval(body, 0x2a1921, s * 0.269, 0.044, 0.884, 0.065, 0.096, 0.054)
-      oval(body, white, s * 0.269 - 0.012, 0.079, 0.934, 0.018)
+      oval(eyes, 0x2a1921, s * 0.269, 0.044, 0.884, 0.065, 0.096, 0.054)
+      oval(eyes, white, s * 0.269 - 0.012, 0.079, 0.934, 0.018)
       oval(body, 0xff8751, s * 0.395, -0.084, 0.818, 0.093, 0.049, 0.023).rotation.y = s * 0.58
       part(body, antenna, cocoa, s * 0.3, 0.474, 0.47).scale.x = s
       oval(body, cocoa, s * 0.53, 0.764, 0.495, 0.064)
@@ -146,7 +148,8 @@ function gardenModels() {
     }
     batch(body)
     body.add(...wings)
-    return { body, wings }
+    if (lively) { batch(eyes); body.add(eyes) }
+    return { body, wings, eyes }
   }
 
   function skep(world: Group) {
@@ -185,7 +188,10 @@ function gardenModels() {
   }
 
   function island(world: Group) {
-    skep(world)
+    const plots: Plot[] = []
+    const house = lively ? new Group() : world
+    skep(house)
+    if (lively) { batch(house); world.add(house) }
     blob(world, 0.19, -0.13, 0.15, 3.92)
     blob(world, 0, -0.12, 0, 3.1)
     for (let row = -2; row <= 2; row++) {
@@ -206,9 +212,6 @@ function gardenModels() {
     }
     function flower(x: number, y: number, z: number, scale: number) {
       const plant = new Group()
-      plant.position.set(x, y, z)
-      plant.scale.setScalar(scale)
-      world.add(plant)
       blob(plant, 0, 0.01, 0, 0.62)
       for (let i = 0; i < 5; i++) {
         const a = i * tau / 5
@@ -218,14 +221,23 @@ function gardenModels() {
       }
       oval(plant, 0x75b16d, 0, 0.36, 0, 0.036, 0.37, 0.036)
       const bloom = new Group()
-      plant.add(bloom)
-      bloom.position.y = 0.75
-      bloom.rotation.set(-0.56, -x * 0.19, 0.24)
       for (let i = 0; i < 8; i++) {
         const a = i * tau / 8
         oval(bloom, white, Math.sin(a) * 0.2, Math.cos(a) * 0.2, 0, 0.098, 0.177, 0.095).rotation.z = -a
       }
       oval(bloom, lemon, 0, 0, 0.074, 0.146, 0.146, 0.12)
+      // In Amber the daisies sway independently. Batch each in its own local space.
+      if (lively) {
+        batch(plant)
+        batch(bloom)
+        plots.push({ plant, bloom, petals: bloom.children[0] as InstancedMesh, scale })
+      }
+      plant.add(bloom)
+      bloom.position.y = 0.75
+      bloom.rotation.set(-0.56, -x * 0.19, 0.24)
+      plant.position.set(x, y, z)
+      plant.scale.setScalar(scale)
+      world.add(plant)
     }
     flower(-2.31, 0.41, 0, 1.13)
     flower(1.73, 0.6, -1, 1.15)
@@ -237,11 +249,12 @@ function gardenModels() {
       blob(world, x, 0.414, z, r * 1.8)
       oval(world, gold, x, 0.41 + r * 0.72, z, r)
     }
+    return { plots, house }
   }
   return {
     bee, island, honeyJar, blob, batch,
     pollen: () => {
-      const grains = new InstancedMesh(new SphereGeometry(1, 8, 6), paint(0xffaf14), GARDEN_LIMIT * 22)
+      const grains = new InstancedMesh(new SphereGeometry(1, 8, 6), paint(0xffaf14), GARDEN_LIMIT * 22 + (lively ? 60 : 0))
       geometries.add(grains.geometry)
       grains.frustumCulled = false
       return grains
@@ -259,9 +272,10 @@ function gardenModels() {
 export interface GardenFrame {
   snapshot: SwarmSnapshot
   clock: PlaybackClock | null
+  amber?: AmberScene
 }
 
-export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, compact: boolean) {
+export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, compact: boolean, spots: HTMLElement | null) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
@@ -277,10 +291,11 @@ export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, comp
   const rim = new DirectionalLight(0xffedd5, 1.25)
   rim.position.set(2, 4, -4)
   scene.add(world, sun, rim, new HemisphereLight(0xfffaff, 0xffd2b9, 1.84))
-  const models = gardenModels()
-  models.island(world)
+  const models = gardenModels(!!spots)
+  const { plots, house } = models.island(world)
   models.batch(world)
   const jar = models.honeyJar(world)
+  const extras = spots && bringGardenToLife(world, plots, house, jar, spots)
   const pollen = models.pollen()
   world.add(pollen)
   const matrix = new Matrix4()
@@ -297,7 +312,7 @@ export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, comp
   const point = new Vector3()
   function draw(time: number) {
     if (!current || !width || !height || !visible) return
-    const { snapshot, clock } = current
+    const { snapshot, clock, amber } = current
     const ms = clock ? positionAt(clock, time) : Date.now()
     const sourceTime = clock ? snapshot.lastAt ?? 0 : ms
     jar.visible = jarStateOf(snapshot.totals.outTokens).jars > 0
@@ -320,6 +335,7 @@ export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, comp
     const sprinkle = (x: number, y: number, z: number, r: number) => {
       pollen.setMatrixAt(grains++, matrix.makeScale(r, r, r).setPosition(x, y, z))
     }
+    if (extras && amber) extras.update(amber, { camera, width, height, time, ms, replay: !!clock, reduced: motion.matches, sprinkle })
     const flights = agents.map((agent, i) => flightOf(agent, i, agents.length, sourceTime))
     const poses = swarmPoses(flights, ms, motion.matches)
     const tags: { label: HTMLElement; x: number; y: number; r: number }[] = []
@@ -329,17 +345,28 @@ export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, comp
         world.add(bee.body)
         actors.push({ ...bee, shade: models.blob(world, 0, 0, 0, 1) })
       }
-      const { body, wings, shade } = actors[i]
+      const { body, wings, shade, eyes } = actors[i]
       body.visible = shade.visible = true
       const flight = flights[i]
       const p = poses[i]
       const size = p.size
       body.position.set(p.x, p.y, p.z)
+      if (!clock && !motion.matches && !flight.active) {
+        const drift = ms / 1240 + i * 2.1
+        const idle = 1 - p.amount
+        body.position.x += 0.35 * idle * Math.sin(drift)
+        body.position.y += 0.18 * idle * Math.sin(drift * 1.4)
+        body.position.z += 0.2 * idle * Math.cos(drift)
+      }
       body.scale.setScalar(size)
       body.rotation.set(p.pitch, p.yaw, p.roll, 'YXZ')
       wings[0].rotation.z = -p.flap
       wings[1].rotation.z = p.flap
-      shade.position.set(p.x, -0.055, p.z)
+      if (extras) {
+        if (motion.matches) eyes.scale.y = 1
+        else extras.bee(agent.id, body, eyes, wings, i, ms, time, angle)
+      }
+      shade.position.set(body.position.x, -0.055, body.position.z)
       shade.scale.set(size, 1, size)
       if (p.amount > 0.1) {
         for (let j = 0; j < 11; j++) {
@@ -392,8 +419,8 @@ export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, comp
     pollen.count = grains
     pollen.instanceMatrix.needsUpdate = true
     renderer.render(scene, camera)
-    if (!motion.matches && agents.length && (!clock || clock.playing)) {
-      const interval = busy || grains ? (compact ? 42 : 22) : clock ? 32 : 115
+    if (!motion.matches && agents.length && (!clock || clock.playing || extras?.greeting(time))) {
+      const interval = compact ? 44 : busy || grains || extras?.greeting(time) ? 22 : 45
       timer = window.setTimeout(refresh, Math.max(0, interval - (performance.now() - time) - 8))
     }
   }
@@ -421,6 +448,14 @@ export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, comp
       current = next
       refresh()
     },
+    greet(id: string) {
+      extras?.greet(id)
+      refresh()
+    },
+    tap(spot: GardenObject) {
+      extras?.tap(spot)
+      refresh()
+    },
     rotate(dx: number, dy: number) {
       angle += dx * 0.012
       elevation = clamp(elevation + dy * 0.005, 0.15, 0.85)
@@ -438,6 +473,7 @@ export function mountGarden(canvas: HTMLCanvasElement, labels: HTMLElement, comp
       resize.disconnect()
       observer.disconnect()
       pollen.dispose()
+      extras?.destroy()
       models.dispose()
       sun.shadow.dispose()
       renderer.dispose()

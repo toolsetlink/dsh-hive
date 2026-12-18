@@ -7,9 +7,17 @@ import {
 import type { ClientHost } from './store'
 import { asRecord, clamp, formatCompact, textOf } from './utils'
 
+export interface HistoryEvent {
+  seq: number
+  time: number
+  type: string
+  data: unknown
+  surfaceOp?: unknown
+}
+
 interface HistoryPage {
   cursor: number
-  records: { event: { seq: number; time: number; type: string; data: unknown } }[]
+  records: { event: HistoryEvent }[]
   hasMore: boolean
 }
 
@@ -32,7 +40,7 @@ export interface FlightRecord {
 
 // Timeline edits contain whole trees, notes and descriptions. Keep just
 // the visible leaf titles and states, never the source record.
-function treeChangeOf(type: string, value: unknown): FlightRecord['tree'] {
+export function treeChangeOf(type: string, value: unknown): FlightRecord['tree'] {
   const data = asRecord(value)
   if (type === 'plugin:timeline/tree' || (type === 'plugin:timeline/import' && !data?.prepared)) {
     const tree = asRecord(data?.tree)
@@ -46,11 +54,12 @@ function treeChangeOf(type: string, value: unknown): FlightRecord['tree'] {
 
 // Pin the first page's inclusive cursor. Never open an agent, invoke a tool,
 // or keep a copy of the message bodies and tool results in the player.
-async function readAgent(remote: SessionHistory, agent: HiveAgentView, signal: AbortSignal) {
+export async function* historyPages(client: ClientHost, agent: HiveAgentView, signal: AbortSignal, floor = agent.cut ?? 0) {
+  const remote = (client.get('remote') as { session?: SessionHistory } | undefined)?.session
+  if (!remote) throw new Error('History unavailable')
   const address = agent.parentId && !agent.isLead
     ? { kind: 'subagent', parentSessionId: agent.parentId, childSessionId: agent.id, mode: 'unknown' } as const
     : { kind: 'session', sessionId: agent.id } as const
-  const records: FlightRecord[] = []
   let throughSeq: number | undefined
   let beforeSeq: number | undefined
   for (;;) {
@@ -64,6 +73,18 @@ async function readAgent(remote: SessionHistory, agent: HiveAgentView, signal: A
     const page = result.value
     throughSeq ??= page.cursor
     if (page.cursor !== throughSeq) throw new Error('History changed')
+    yield page
+    if (!page.hasMore) break
+    const first = page.records[0]?.event.seq
+    if (first === undefined || first >= (beforeSeq ?? throughSeq + 1)) throw new Error('Invalid page cursor')
+    if (first <= floor) break
+    beforeSeq = first
+  }
+}
+
+async function readAgent(client: ClientHost, agent: HiveAgentView, signal: AbortSignal) {
+  const records: FlightRecord[] = []
+  for await (const page of historyPages(client, agent, signal)) {
     let state = initialHiveState(agent.cut)
     for (const { event } of page.records) {
       if (agent.isLead && event.seq >= state.cut && event.type.startsWith('plugin:timeline/')) {
@@ -76,25 +97,18 @@ async function readAgent(remote: SessionHistory, agent: HiveAgentView, signal: A
       state = next
       records.push({ id: agent.id, event: next.recent.at(-1)! })
     }
-    if (!page.hasMore) break
-    const first = page.records[0]?.event.seq
-    if (first === undefined || first >= (beforeSeq ?? throughSeq + 1)) throw new Error('Invalid page cursor')
-    if (first <= state.cut) break
-    beforeSeq = first
   }
   return records
 }
 
 export async function readFlights(client: ClientHost, agents: HiveAgentView[], signal: AbortSignal, progress: (n: number) => void) {
-  const remote = client.get('remote') as { session?: SessionHistory } | undefined
   const records: FlightRecord[] = []
   let partial = false
   let count = 0
   for (const agent of agents) {
     signal.throwIfAborted()
     try {
-      if (!remote?.session) throw new Error('History unavailable')
-      const rows = await readAgent(remote.session, agent, signal)
+      const rows = await readAgent(client, agent, signal)
       for (const row of rows) records.push(row)
     } catch {
       signal.throwIfAborted()
@@ -228,6 +242,9 @@ function advance(prev: SwarmSnapshot, { at, agent, event, tasks = prev.tasks, ch
       totals.assistantMessages++
       next.tokensIn += event.inTokens ?? 0
       next.tokensOut += event.outTokens ?? 0
+      next.cacheReadTokens += event.cacheReadTokens ?? 0
+      next.cacheWriteTokens += event.cacheWriteTokens ?? 0
+      next.reasoningTokens += event.reasoningTokens ?? 0
       totals.inTokens += event.inTokens ?? 0
       totals.outTokens += event.outTokens ?? 0
       totals.cacheReadTokens += event.cacheReadTokens ?? 0
@@ -255,7 +272,8 @@ function advance(prev: SwarmSnapshot, { at, agent, event, tasks = prev.tasks, ch
       }
       if (event.pressureTokens !== undefined) next.pressureTokens = event.pressureTokens
       tone = 'info'
-      text = t(event.pruned === true ? 'ticker.pruned' : 'ticker.compacted', { honey: formatCompact(reclaimed) })
+      text = event.reclaimed === undefined ? t('amber.unknownNet')
+        : t(event.pruned === true ? 'ticker.pruned' : 'ticker.compacted', { honey: formatCompact(reclaimed) })
       break
     }
     case 'team-mode': teamEnabled = !!event.enabled; break
@@ -297,7 +315,7 @@ function advance(prev: SwarmSnapshot, { at, agent, event, tasks = prev.tasks, ch
 
 // A short pause keeps simultaneous actions legible. All accounting and combo
 // windows use the original timestamps, not the compressed playback clock.
-export function makeReplay(live: SwarmSnapshot, records: FlightRecord[], t: Translate) {
+export function makeReplay(live: SwarmSnapshot, records: FlightRecord[], t: Translate, stepPause = 0) {
   const roster = new Map(live.agents.map(agent => [agent.id, agent]))
   const lead = live.agents.find(agent => agent.isLead)!
   const sorted = [...records].sort((a, b) => a.event.time - b.event.time || (a.id === b.id ? a.event.seq - b.event.seq : a.id.localeCompare(b.id)))
@@ -306,7 +324,7 @@ export function makeReplay(live: SwarmSnapshot, records: FlightRecord[], t: Tran
   const beats = sorted.map((record, index) => {
     const { id, event } = record
     const gap = index ? event.time - sorted[index - 1].event.time : 0
-    if (index) elapsed += clamp(gap, event.kind === 'step' ? 0 : event.kind === 'tool-end' ? 480 : 160, 1800)
+    if (index) elapsed += clamp(gap, event.kind === 'step' ? stepPause : event.kind === 'tool-end' ? 480 : 160, 1800)
     return {
       at: elapsed, agent: roster.get(id)!, event, tasks: board(record),
       child: event.childId ? roster.get(event.childId) : undefined,
@@ -337,7 +355,7 @@ export function makeReplay(live: SwarmSnapshot, records: FlightRecord[], t: Tran
   }
   const bars = Array<number>(80).fill(0)
   for (const beat of beats) bars[Math.floor(beat.at / duration * bars.length)]++
-  return { duration, bars, frame, length: beats.length }
+  return { duration, bars, frame, length: beats.length, beats }
 }
 
 export interface PlaybackClock {

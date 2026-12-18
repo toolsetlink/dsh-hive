@@ -9,10 +9,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import type { AmberGarden } from './AtlasView'
 import { createPortal } from 'react-dom'
 import { soundHub } from '../audio'
-import { useReplay, ReplayBar } from './Replay'
+import type { useReplay } from './Replay'
+import { UpdateNotice } from './UpdateNotice'
 import { NS } from '../i18n'
 import { IconArrow, IconClose, IconCollapse, IconExpand, IconScroll, IconSound, IconSoundOff } from '../icons'
 import {
@@ -182,10 +184,13 @@ export function eventLineOf(event: HiveEvent, t: Translate): string {
       return t('hud.inspector.step')
     case 'user':
       return t('hud.inspector.user')
+    case 'surface':
+      return t('amber.surface')
     case 'context':
       return t('hud.inspector.context', { model: event.model ?? '—', window: event.window === undefined ? '—' : formatCompact(event.window) })
     case 'compaction':
-      return t(event.pruned === true ? 'hud.inspector.pruned' : 'hud.inspector.compacted', { n: formatCompact(event.reclaimed ?? 0) })
+      return event.reclaimed === undefined ? t('amber.unknownNet')
+        : t(event.pruned === true ? 'hud.inspector.pruned' : 'hud.inspector.compacted', { n: formatCompact(event.reclaimed) })
     default:
       return event.kind
   }
@@ -207,7 +212,7 @@ export function Badges({ snapshot, t, now }: { snapshot: SwarmSnapshot; t: Trans
   )
 }
 
-export function WorkerInspector({ agent, t, now, onClose }: { agent: HiveAgentView; t: Translate; now: number; onClose: () => void }) {
+export function WorkerInspector({ agent, t, now, onClose, children }: { agent: HiveAgentView; t: Translate; now: number; onClose: () => void; children?: ReactNode }) {
   const stalled = isStalled(agent, now)
   const stateKey = agent.failed ? 'hud.inspector.state.failed'
     : stalled ? 'hud.inspector.state.stalled'
@@ -257,6 +262,7 @@ export function WorkerInspector({ agent, t, now, onClose }: { agent: HiveAgentVi
           <dd>{formatInt(agent.writeOps)}</dd>
         </div>
       </dl>
+      {children}
       {agent.open.length > 0 ? (
         <div className="hv-inspector-open">
           <div className="hv-inspector-block-title">{t('hud.inspector.open')}</div>
@@ -287,9 +293,17 @@ export function chunkRows<T>(items: readonly T[], perRow: number): T[][] {
   return rows
 }
 
-export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps & { onExit?: () => void }) {
-  const { snapshot: live, t } = useSwarm(client, sessionId, 3)
-  const replay = useReplay(client, live, t)
+interface GardenProps {
+  client: ClientCtxLike
+  sessionId: string
+  t: Translate
+  amber: AmberGarden
+}
+
+export function FullGarden({ client, sessionId, t, replay, sidebar, amber }: GardenProps & {
+  replay: Pick<ReturnType<typeof useReplay>, 'snapshot' | 'clock' | 'exit'>
+  sidebar: boolean
+}) {
   const { snapshot, clock } = replay
   const sound = useSoundPrefs()
   const wallTime = useNow(500)
@@ -298,11 +312,12 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
   useEffect(() => {
     if (replaying) return soundHub.silence()
   }, [replaying])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [immersed, setImmersed] = useState(!!onExit)
+  const { selectedId, pick: setSelectedId } = amber
+  const [immersed, setImmersed] = useState(false)
+  const expandButton = useRef<HTMLButtonElement>(null)
   function toggleImmersion() {
-    if (onExit) onExit()
-    else setImmersed(value => !value)
+    setImmersed(!immersed)
+    if (immersed) requestAnimationFrame(() => expandButton.current?.focus())
   }
   const [reportOpen, setReportOpen] = useState(false)
   const reportButton = useRef<HTMLButtonElement | null>(null)
@@ -355,9 +370,11 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || rootRef.current?.closest('[inert]') && !reportOpen) return
+      const root = rootRef.current
+      if (event.key !== 'Escape' || !root) return
+      if (!reportOpen && (root.closest('[inert]') || !immersed && !root.contains(document.activeElement))) return
       if (reportOpen) {
-        setReportOpen(false)
+        if (!document.querySelector('.hv-settings-layer')) closeReport()
         return
       }
       if (selectedId !== null) {
@@ -368,11 +385,11 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
         toggleImmersion()
         return
       }
-      if (clock || replay.message) replay.exit()
+      if (clock) replay.exit()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [reportOpen, immersed, selectedId, clock, replay.message, onExit])
+  }, [reportOpen, immersed, selectedId, clock, setSelectedId])
 
   useEffect(() => {
     if (!immersed || reportOpen) return
@@ -424,17 +441,18 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
     root.scrollTop = 0
     const scroller = root.closest('[data-conversation-scroll]')
     if (scroller !== null) scroller.scrollTop = 0
-  }, [sessionId, immersed])
+  }, [sessionId, immersed, replaying])
 
   const pick = useCallback((id: string | null) => {
     setSelectedId(id)
     if (id) rootRef.current?.querySelector('.hv-stage-wrap')?.scrollIntoView({ block: 'nearest' })
-  }, [])
+  }, [setSelectedId])
   const closeReport = useCallback(() => {
     setReportOpen(false)
     window.setTimeout(() => reportButton.current?.focus(), 0)
   }, [])
 
+  const startReplay = amber.start
   const cards = [
     {
       key: 'honey',
@@ -488,7 +506,7 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
   const body = (
     <div
       ref={rootRef}
-      className={`hv-root hv-full hv-mood-${moodClass}${clock ? ' is-replaying' : ''}${immersed ? ' hv-immersed' : ''}`}
+      className={`hv-root hv-full${sidebar && !immersed ? ' hv-sidebar' : ''} hv-mood-${moodClass}${clock ? ' is-replaying' : ''}${immersed ? ' hv-immersed' : ''}`}
       style={immersiveStyle}
       tabIndex={immersed ? -1 : undefined}
     >
@@ -505,9 +523,9 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
           <span className={`hv-phase is-${status.tone}`} role="status" aria-live="polite">
             {clock ? t('replay.title') : status.label}
           </span>
-          {!clock && !replay.message && (
+          {!clock && (
             <button type="button" className="hv-pillbtn is-replay" title={t('replay.title')} aria-label={t('replay.title')}
-              disabled={!live.agents.length} onClick={() => { pick(null); void replay.start() }}>
+              disabled={!snapshot.agents.length || amber.loading} onClick={() => { pick(null); void startReplay() }}>
               <GardenIcon name="replay" /><span>{t('replay.start')}</span>
             </button>
           )}
@@ -529,6 +547,7 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
           <button
             type="button"
             className="hv-pillbtn"
+            ref={expandButton}
             onClick={toggleImmersion}
             aria-pressed={immersed}
             aria-label={immersed ? t('hud.exitFullscreen') : t('hud.fullscreen')}
@@ -538,6 +557,7 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
           </button>
         </div>
       </header>
+      <UpdateNotice client={client} t={t} />
       {alerts.length > 0 ? (
         <div className="hv-alerts" role="status" aria-live="polite">
           {alerts.map(item => (
@@ -549,7 +569,7 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
       <main className="hv-main">
         <div className="hv-stage-wrap">
         <section className={`hv-stage${status.frenzy ? ' is-frenzy' : ''}`} aria-label={t('app.commandCenter')}>
-          <GardenView snapshot={snapshot} clock={clock} compact={false} selectedId={selectedId} onPick={pick} t={t} />
+          <GardenView amber={amber.scene} snapshot={snapshot} clock={clock} compact={sidebar && !immersed} selectedId={selectedId} onPick={pick} t={t} />
           {activeCombo > 0 && status.anyRunning ? <div className="hv-combo is-live" title={t('hud.comboHint')}>
             <span className="hv-combo-label">{t('hud.label.combo')}</span>
             <strong className="hv-combo-value">×{activeCombo}</strong>
@@ -562,11 +582,12 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
             <span className="hv-badge is-level">Lv.{level.level} · {t(level.key)}</span>
             <Badges snapshot={snapshot} t={t} now={now} />
           </div>
+          {amber.controls}
         </section>
-        {selectedAgent !== undefined ? <WorkerInspector agent={selectedAgent} t={t} now={now} onClose={() => setSelectedId(null)} /> : null}
+        {amber.inspector}
         </div>
 
-        <ReplayBar replay={replay} t={t} />
+        {amber.timeline}
         <div className={`hv-latest is-${latest?.tone ?? 'idle'}`}>
           <span className="hv-latest-label"><i className="hv-feed-dot" aria-hidden="true" />{t('hud.ticker')}</span>
           <p className="hv-latest-text">{latest?.text ?? gardenNote(snapshot, t)}</p>
@@ -661,10 +682,10 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
             {tickerRows.length === 0 && hasHistory ? (
               <div className="hv-invite">
                 <p>{t('replay.summary', { count: snapshot.agents.length, tools: snapshot.totals.toolCalls, honey: formatCompact(snapshot.totals.outTokens) })}</p>
-                <button type="button" className="hv-pillbtn is-replay" disabled={!!replay.message} onClick={() => {
+                <button type="button" className="hv-pillbtn is-replay" disabled={amber.loading} onClick={() => {
                   pick(null)
                   rootRef.current?.scrollTo({ top: 0 })
-                  void replay.start()
+                  void startReplay()
                 }}><GardenIcon name="replay" />{t('replay.invite')}</button>
               </div>
             ) : tickerRows.length === 0 ? (
@@ -693,7 +714,7 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
   )
 
   const report = reportOpen ? createPortal(
-    <ReportOverlay snapshot={snapshot} t={t} onClose={closeReport} returnFocus={reportButton} />,
+    <ReportOverlay snapshot={snapshot} rich={amber.report} t={t} onClose={closeReport} returnFocus={reportButton} />,
     document.body,
   ) : null
 
@@ -702,100 +723,3 @@ export function HiveFullView({ client, sessionId = '', onExit }: HiveViewProps &
   }
   return <Fragment>{body}{report}</Fragment>
 }
-
-export function HiveMiniView({ client, sessionId = '' }: HiveViewProps) {
-  const { snapshot, t } = useSwarm(client, sessionId, 1)
-  const sound = useSoundPrefs()
-  const now = useNow(1000)
-  const [expanded, setExpanded] = useState(false)
-  const openButton = useRef<HTMLButtonElement>(null)
-  const [picked, setPicked] = useState<string | null>(null)
-  const inspector = snapshot.agents.find(agent => agent.id === picked)
-  const status = statusOf(snapshot, t, now)
-  const latest = snapshot.broadcasts.at(-1)
-  const doneTasks = snapshot.tasks.filter(task => task.status === 'completed').length
-  const totalTasks = snapshot.tasks.length
-  const speed = snapshot.eventTimes.filter(time => now - time <= 8000).length
-  const jar = jarStateOf(snapshot.totals.outTokens)
-  const level = levelOf(Math.max(1, snapshot.peakAgents || snapshot.agents.length))
-  const runningCount = snapshot.agents.filter(agent => agent.running).length
-  const moodClass = status.anyRunning ? (status.frenzy ? 'frenzy' : 'working') : snapshot.phase === 'victory' ? 'victory' : 'idle'
-  return (
-    <div className={`hv-root hv-mini hv-mood-${moodClass}`} onKeyDown={event => { if (event.key === 'Escape') setPicked(null) }}>
-      <header className="hv-mini-head">
-        <div className="hv-mini-brand">
-          <GardenMark />
-          <span className="hv-mini-title">{t('app.commandCenter')}</span>
-          <span className={`hv-mini-phase is-${status.tone}`}><i />{status.label}</span>
-        </div>
-        <button
-          type="button"
-          className={`hv-icon-btn${sound.enabled ? ' is-on' : ''}`}
-          onClick={() => soundHub.toggle()}
-          aria-pressed={sound.enabled}
-          aria-label={t('hud.soundAria')}
-          title={t('hud.soundAria')}
-        >
-          {sound.enabled ? <IconSound size={15} /> : <IconSoundOff size={15} />}
-        </button>
-        <SettingsButton t={t} className="hv-icon-btn" />
-      </header>
-      <div className="hv-mini-stage">
-        <GardenView snapshot={snapshot} clock={null} compact selectedId={picked} onPick={setPicked} t={t} />
-        {status.combo > 0 && status.anyRunning && <div className="hv-mini-combo is-live">
-          <span>×{status.combo}</span>
-          <small>{status.frenzy ? t('hud.status.frenzy') : t('hud.label.combo')}</small>
-        </div>}
-        <div className="hv-mini-heat" aria-hidden="true">
-          {Array.from({ length: 8 }).map((_, index) => (
-            <i key={index} className={index < clamp(Math.round(speed / 2), 0, 8) ? 'is-on' : ''} />
-          ))}
-        </div>
-      </div>
-      {inspector && <WorkerInspector agent={inspector} t={t} now={now} onClose={() => setPicked(null)} />}
-      <div className="hv-mini-stats">
-        <div className="hv-mini-stat is-honey">
-          <span>{t('hud.label.honey')}</span>
-          <strong><AnimatedNumber value={snapshot.totals.outTokens} format={formatCompact} /></strong>
-          <div className="hv-mini-jar" aria-hidden="true"><i style={{ width: `${Math.round(jar.fill * 100)}%` }} /></div>
-        </div>
-        <div className="hv-mini-stat">
-          <span>{t('hud.label.agents')}</span>
-          <strong>{runningCount} / {snapshot.agents.length}</strong>
-          <small>{t(level.key)} · Lv.{level.level}</small>
-        </div>
-        <div className="hv-mini-stat">
-          <span>{t('hud.label.tools')}</span>
-          <strong><AnimatedNumber value={snapshot.totals.toolCalls} format={formatInt} /></strong>
-          <small>{formatInt(snapshot.totals.writeOps)} {t('hud.label.writes')}</small>
-        </div>
-        <div className="hv-mini-stat">
-          <span>{t('hud.label.tasks')}</span>
-          <strong>{totalTasks > 0 ? `${doneTasks}/${totalTasks}` : '—'}</strong>
-          <small>{totalTasks > 0 ? t('hud.hive') : snapshot.agents.length > 1 ? t('hud.stat.noBoard') : t('report.noTasks')}</small>
-        </div>
-      </div>
-      <div className={`hv-mini-ticker is-${latest?.tone ?? 'idle'}`}>
-        {latest !== undefined ? (
-          <>
-            <i className="hv-feed-dot" aria-hidden="true" />
-            <p>{latest.text}</p>
-            <time>{clockOf(latest.time)}</time>
-          </>
-        ) : (
-          <p>{gardenNote(snapshot, t)}</p>
-        )}
-      </div>
-      <button type="button" className="hv-mini-open" ref={openButton} onClick={() => setExpanded(true)}>
-        <span>{t('hud.sidebar.open')}</span>
-        <IconArrow size={15} />
-      </button>
-      {expanded && <HiveFullView client={client} sessionId={sessionId} onExit={() => {
-        setExpanded(false)
-        requestAnimationFrame(() => openButton.current?.focus())
-      }} />}
-    </div>
-  )
-}
-
-export const HIVE_CARD_JAR = JAR_CAPACITY

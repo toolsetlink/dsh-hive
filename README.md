@@ -4,11 +4,11 @@
 
 蜂后代表主会话，工蜂代表子智能体。点一只蜂，看看它刚刚做了什么。用「飞行回放」重新看一遍它们如何分头出发、采集、归巢。
 
-现在有两个主题：原版的 **晴昼蜂园**，以及把上下文、花田、蜂语与时谱铺开来的 **蜂群图鉴**。在蜂群视图右上角的 ⚙ 设置里随时切换。
+在 **晴昼蜂园**，文件读写会让雏菊开花。等蜂群回来，巢门口还会有一封给你的信。
 
-[npm](https://www.npmjs.com/package/dsh-hive-link) · [安装](#安装) · [飞行回放](#飞行回放) · [离线包](https://github.com/toolsetlink/dsh-hive/releases/latest) · [反馈问题](https://github.com/toolsetlink/dsh-hive/issues) · [English](#english)
+[npm](https://www.npmjs.com/package/dsh-hive-link) · [安装](#安装) · [飞行回放](#飞行回放) · [离线包](https://github.com/toolsetlink/dsh-hive-link/releases/latest) · [反馈问题](https://github.com/toolsetlink/dsh-hive-link/issues) · [English](#english)
 
-![Hive Link 飞行回放，点亮蜂群的每一步](https://raw.githubusercontent.com/toolsetlink/dsh-hive/main/docs/screenshots/flight.webp)
+![Hive Link 飞行回放，点亮蜂群的每一步](https://raw.githubusercontent.com/toolsetlink/dsh-hive-link/main/docs/screenshots/flight.webp)
 
 *画面由插件渲染，演示会话使用虚构的数据。*
 
@@ -20,9 +20,9 @@
 dsh-hive-link
 ```
 
-打开任意会话，点击 **蜂群**。窗口较窄时，从 **更多会话视图** 里查找。也可以在右侧栏的新标签页打开迷你蜂园。无需配置或 API 密钥。
+打开任意会话，点击 **蜂群**。窗口较窄时，从 **更多会话视图** 里查找。也可以在会话右侧栏打开 **蜂群** 标签页。无需配置或 API 密钥。
 
-**首次发布提示**　部分 DSH 版本对新包有 [24 小时等待期](https://dshmarket.com/zh/guides/release-age-wait/)。刚发布时若找不到版本，可以在同一输入框指定 `dsh-hive-link@0.2.1`，或稍后重试。
+**首次发布提示**　部分 DSH 版本对新包有 [24 小时等待期](https://dshmarket.com/zh/guides/release-age-wait/)。刚发布时若找不到版本，可以在同一输入框指定 `dsh-hive-link@0.3.0`，或稍后重试。
 
 **从旧版升级**　先卸载本项目原先的 `@toolsetlink/dsh-hive` 或早期本地开发版，再安装 `dsh-hive-link`，避免重复注册同一会话视图。已保存的 DSH 会话可以继续回放。npm 上的 `dsh-hive` 属于另一款工具。
 
@@ -37,7 +37,7 @@ dsh web
 
 已在 DeepSeek Harness `0.3.0-rc.3` 验证。插件声明的版本范围为 `>=0.3.0-rc.3 <0.4.0`。3D 画面需要 WebGL 2，无法使用时会显示可点选的成员列表。
 
-如果 npm 暂时无法连接，下载 [GitHub Releases](https://github.com/toolsetlink/dsh-hive/releases/latest) 中的预构建 `.tgz`，在同一个输入框中填写文件的绝对路径。也可解压发行页的 `dsh-hive-link-版本号.zip`，填入解压后的 `dsh-hive-link` 目录绝对路径并保留该目录。GitHub 自动生成的 Source code 压缩包需要自行构建。
+如果 npm 暂时无法连接，下载 [GitHub Releases](https://github.com/toolsetlink/dsh-hive-link/releases/latest) 中的预构建 `.tgz`，在同一个输入框中填写文件的绝对路径。也可解压发行页的 `dsh-hive-link-版本号.zip`，填入解压后的 `dsh-hive-link` 目录绝对路径并保留该目录。GitHub 自动生成的 Source code 压缩包需要自行构建。
 
 ## 蜂园里有什么
 
@@ -47,50 +47,43 @@ dsh web
 - **收获**　每 10,000 个输出 token 酿成一罐蜜。打开「收获」可复制采蜜手记或保存 PNG。蜜量只代表输出量，工具错误会单独统计。
 - **安静陪伴**　音效默认关闭。开启系统的减少动态效果后，蜂群保持静止，进度仍会更新。
 
-![蜂群采蜜与任务巢格](https://raw.githubusercontent.com/toolsetlink/dsh-hive/main/docs/screenshots/garden.png)
+## 晴昼蜂园
 
-## 主题与设置
+主页面和右侧栏都可以看蜂群飞行、查看任务和动态、打开收获卡、回放章节。蜜蜂歇脚时也会轻轻悬停。拖动空白处可以旋转蜂岛，点右下角的箭头重置。右上角可进入沉浸模式，也可以在 **设置** 调整音效、音量和默认回放速度。
 
-- **晴昼蜂园**　原版主题：3D 蜂园、蜜罐、任务巢格和飞行回放。
-- **蜂群图鉴**　在蜂园之上打开一块「图鉴」：蜜脾、花田、蜂语、时谱四块面板，以及更详细的成员档案和收获账本。
+npm 发布更高的正式版本后，蜂园顶部会显示可升级的版本。点击提示可打开 DSH 的插件详情。
 
-在任意蜂群视图（完整视图或右侧栏迷你视图）右上角打开 ⚙ **设置**，选择主题。切换立即生效，选择保存在此浏览器；两个主题读同一份会话数据，随时可以换回来。设置里还有音效开关、音量、回放默认速度和「恢复默认」。
+![晴昼蜂园里归巢的蜜蜂、花田、来信与蜜罐，使用模拟会话](https://raw.githubusercontent.com/toolsetlink/dsh-hive-link/main/docs/screenshots/garden.png)
 
-![蜂群图鉴：上下文蜜脾](https://raw.githubusercontent.com/toolsetlink/dsh-hive/main/docs/screenshots/atlas.png)
+[查看右侧栏截图](https://raw.githubusercontent.com/toolsetlink/dsh-hive-link/main/docs/screenshots/sidebar.png)
 
-## 蜂群图鉴
+- **点蜜蜂**　它会朝你歪歪头。档案里有工种、输入、推理、缓存命中率和最近动作。点 **看看蜜脾** 查看它的上下文，点 **蜂群小记** 查看蜂群分工、传话和事件。
+- **点雏菊**　每个文件对应一朵花。读写成功时花朵舒展，写过的花会变成珊瑚色。不同成员访问同一路径会合并计数。岛上保留六个花位，点 **花田** 可以查看所有文件、成功次数、失败和进行中的操作。点首次或最近活动的时间可以跳到对应回放。
+- **点蜂巢**　小蜜脾用 100 格表示上下文窗口。把指针移到图例上可以看清每个分项。斜纹表示按 DSH 默认自动压缩策略与请求输出上限估算的预留空间。缺少参数时不画斜纹。
+- **点信封**　蜂后完成一轮、蜂群都回巢后，巢门前会出现带心形封蜡的信。信里的花朵和蜜罐来自这次会话。下一轮出发时，信封会收起来。
+- **点重放**　选择对话章节，或拖动曲线回到某一刻，花朵、蜜脾与成员记录会一起变化。选中时间线后可用左右方向键逐步查看。点 **封盖前** 和 **封盖后** 比较上下文变化，剪枝另标为清巢。只有旧记录与替换内容能对应时，才显示扣除摘要成本后的净减少量。
 
-选中 **蜂群图鉴** 后，蜂园与 HUD 之下会多出一块「图鉴」，四个分页共享同一份家族数据：
-
-- **蜜脾**　每只蜂的上下文窗口：已用 / 窗口、百分比与一排巢格。系统提示词、工具定义、消息和余量分别着色；有实时投影时给出三类构成的估算，并显示缓存命中、推理 token、封盖次数与回收 token。没有窗口数据的成员显示为「—」。
-- **封盖**　压缩（compaction）在蜜脾上表现为封盖，并记录本次回收的 token；剪枝记为「清巢」。这些事件也进入飞行动态与回放。
-- **花田**　工具参数里出现过的文件：读 / 写次数、活跃条与最近活跃。只看路径，不读取文件内容。搜索、命令等没有路径的调用不会进入花田。
-- **蜂语**　`send_message` 的最近预览（发件人 → 收件人 + 摘要），以及由 subagent 目录和 parent 关系折出的蜂群家谱。
-- **时谱**　轮次 / 步数 / 封盖 / 回收四格计数；首字延迟、输出速度、模型耗时与工具耗时；来自 DSH `turnOutline` 的最近对话章节（问 / 答预览）；goal 目标与轮次；最近上下文的压力小柱；封盖记录。
-- **工蜂画像**　成员档案会按最近工具组合给出「操控蜂 / 筑巢蜂 / 侦察蜂…」的称号，并补上上下文占用条、输入 / 推理 token、花田、蜂语与封盖计数。
-- **收获账本**　蜂群图鉴主题下的收获卡增加封盖、回收上下文、缓存命中、花田与蜂语五格。
-
-**数据口径**　蜜脾的窗口与压力来自 DSH 内置的 `contextPressure`、`contextBreakdown`、`tokenUsage` 与 `sessionStats`（token-meter）投影；章节来自 `turnOutline`，目标来自 `goal`。这些是当前会话的实时投影，在飞行回放期间会暂时收起；回放里的蜜脾只使用从事件折出的窗口与压力。不是每个 DSH 版本或每个成员都提供全部投影，缺失时卡片会留白或显示「—」。构成是启发式估算，不是计费数据。
+当前会话优先使用 DSH 的 `contextPressure`、`contextBreakdown`、`turnOutline`、`sessionStats` 和 `goal` 投影。安装 dsh-context 后，还可利用 `contextTimeline` 补充技能与注入的估算。蜂园打开时会分批读取当前会话家族的历史事件，之后按游标增量更新。回放使用开始时的历史记录，缺失的数据会标明或留空。上下文分项与压缩净变化均为估算，不能作为计费依据。
 
 ## 飞行回放
 
-点 **重放**，Hive 会按需读取当前会话和已知子会话的已有记录，按时间还原成员入场、工具调用、回复、任务进度和归巢。拖动时间轴前后查看，选择 0.5× 至 16× 调整速度。播完可选「再看一次」，也可以随时「回到实时」。
+在主页面或右侧栏点 **重放**，可以按时间回看当前会话及已知子会话中的成员入场、工具调用、回复、任务进度和归巢。拖动时间轴前后查看，选择 0.5× 至 16× 调整速度。播完可选「再看一次」，也可以随时「回到实时」。
 
 - 回放会压缩长等待，并给紧邻的动作留出观看时间。上方时钟显示原事件时间，进度条显示剪辑后的播放时长。
-- 回放只读，不会重新调用模型、运行工具或写回会话。右侧栏继续显示实时数据。返回实时后再开始新一轮回放，即可包含新产生的记录。
+- 回放只读，不会重新调用模型、运行工具或写回会话。当前视图的回放与其它蜂园视图相互独立。返回实时后再开始新一轮回放，即可包含新产生的记录。
 - 历史无法完整读取时会标明「部分记录不可用」，对应成员仅回放可读的近期片段。未记录的内容无法还原。
-- 回放包含换路（`request/context`）、封盖与清巢事件，时谱与飞行动态会按当时的时刻显示它们。
+- 回放包含换路（`request/context`）、封盖与清巢事件，时间线会按事件发生的时刻显示它们。
 - Hive 使用 DSH 自身的事件和投影，不另存聊天正文或工具结果，也不向第三方发送会话数据。界面可能显示文件名、命令摘要、搜索词、任务名称、消息摘要与对话章节预览。分享截图或手记前请检查可见信息。
 
-![Hive Link 导出的示例收获卡](https://raw.githubusercontent.com/toolsetlink/dsh-hive/main/docs/screenshots/harvest.png)
+![Hive Link 导出的示例收获卡](https://raw.githubusercontent.com/toolsetlink/dsh-hive-link/main/docs/screenshots/harvest.png)
 
 ## 开发与打包
 
 需要 Node.js 22.19+（22.x）或 24+，以及 pnpm 10.11.0。打包脚本在 macOS 和 Linux 上使用 npm、tar 和 zip。
 
 ```sh
-git clone https://github.com/toolsetlink/dsh-hive.git hive
-cd hive
+git clone https://github.com/toolsetlink/dsh-hive-link.git
+cd dsh-hive-link
 pnpm install --frozen-lockfile
 pnpm build
 pnpm package
@@ -99,7 +92,7 @@ pnpm package
 开发时将构建后的仓库目录作为本地插件添加到 DSH。`pnpm package` 依次执行类型检查、单元测试、构建和打包，输出 `dist/*.tgz`、`dist/*.zip` 和 `dist/SHA256SUMS`。下载发行附件后，可在同一目录下执行 `shasum -a 256 -c SHA256SUMS` 验证两份安装包。
 
 - `src/host` 注册 DSH 会话投影，`src/shared` 保存实时与回放共用的事件处理逻辑。
-- `src/client` 包含 Three.js 场景、可拖动的回放时间轴、会话视图和侧栏；`atlas.ts` / `components/AtlasView.tsx` / `components/AtlasBoard.tsx` 是蜂群图鉴（内部仍沿用 atlas 命名）主题，`preferences.ts` / `components/SettingsOverlay.tsx` 是主题与产品设置。
+- `src/client` 包含 Three.js 场景、回放、会话视图和侧栏。由 `amber.ts` 整理历史，`amberScene.ts` 为原有蜂岛添加交互和动效，`components/Atlas*.tsx` 负责交互。`preferences.ts` 与 `components/SettingsOverlay.tsx` 管理回放和产品设置。
 - [DSH 组合包开发文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.zh.md)介绍了安装和 profile 机制。
 
 ## English
@@ -108,7 +101,9 @@ Hive Link turns your DeepSeek Harness session into a 3D bee garden. The queen fo
 
 Under **Plugins**, open the menu next to **Add plugin**, choose the third-party option, and enter `dsh-hive-link`. Open **Hive Link** in a conversation. For the Web profile, run `dsh plugin --profile web add dsh-hive-link`. The plugin needs no API keys and sends no conversation data to third parties.
 
-Two themes share one dataset: the original **Sunlit Garden** and **Hive Field Guide**, which adds context combs, a file field, waggle messages and a chronicle. Open the gear in the Hive view (full or sidebar) → **Product settings** to pick a theme; the choice is saved in this browser. The same dialog holds sound, volume and the default replay speed. The atlas reads DSH's built-in `contextPressure`, `contextBreakdown`, `tokenUsage`, `sessionStats`, `turnOutline` and `goal` projections where available; missing data simply shows a dash. Compositions are heuristics, not billing figures.
+The **Sunlit Garden** is available in the conversation view and right sidebar. A notice at the top appears when a newer stable build is available on npm. Tap a bee for a little greeting and its work history. Flowers bloom when a bee reads or writes a file. Open the envelope by the door when the bees return. Click the hive for a 100-cell view of the context window, then use **Replay** to visit a chapter or compare the moments before and after compaction. Replay uses a snapshot of recorded events. **Back to live** restores the latest activity.
+
+Context composition, reserved space and net reductions are estimates. The plugin uses DSH session projections and paginated event history. The optional dsh-context plugin can provide additional detail about skills and injected context.
 
 ## License
 

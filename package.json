@@ -1,15 +1,15 @@
 {
   "name": "dsh-hive-link",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Hive Link turns live DeepSeek Harness agents into a 3D bee colony. Watch tool calls and task progress or replay a recorded session.",
   "author": "toolsetlink",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/toolsetlink/dsh-hive.git"
+    "url": "git+https://github.com/toolsetlink/dsh-hive-link.git"
   },
-  "homepage": "https://github.com/toolsetlink/dsh-hive",
+  "homepage": "https://github.com/toolsetlink/dsh-hive-link",
   "bugs": {
-    "url": "https://github.com/toolsetlink/dsh-hive/issues"
+    "url": "https://github.com/toolsetlink/dsh-hive-link/issues"
   },
   "keywords": [
     "deepseek-harness",

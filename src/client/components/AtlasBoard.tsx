@@ -1,521 +1,219 @@
-import { createElement as h, useState } from 'react'
-import type { HiveAgentView, SwarmSnapshot, Translate } from '../model'
-import { clamp, formatCompact, formatDuration, formatInt, truncate } from '../utils'
+import { createElement as h, useId, useState } from 'react'
+import { WorkerInspector, clockOf } from './HiveView'
+import { GardenMark } from './GardenView'
+import { IconClose } from '../icons'
+import { cellsOf, liveAction, pointAt, segmentsOf, type AmberPoint, type Cell, type Flower, type Trace } from '../amber'
 import {
-  archetypeKeyOf,
-  cacheHitPercentOfAgent,
-  cacheHitPercentOfTotals,
-  compactionEventsOf,
-  contextFactsOf,
-  familyFilesOf,
-  familyMessagesOf,
-  flattenLineage,
-  lineageOf,
-  pressureSeriesOf,
-  readOutline,
-  type AtlasProjectionValues,
-  type ContextFacts,
-  type SessionStatsValue,
-  type OutlineTurn,
-  type GoalValue,
+  archetypeKeyOf, cacheHitPercentOfAgent, familyMessagesOf, flattenLineage, lineageOf,
+  type AtlasProjectionValues, type ContextFacts,
 } from '../atlas'
+import { jarStateOf, type HiveAgentView, type SwarmSnapshot, type Translate } from '../model'
+import { formatCompact, formatDuration, formatInt } from '../utils'
 
-export type AtlasTab = 'comb' | 'field' | 'waggle' | 'chronicle'
-
-const ATLAS_TABS: readonly AtlasTab[] = ['comb', 'field', 'waggle', 'chronicle']
-const COMB_CELLS = 48
-
-function pct(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return '—'
-  if (value >= 100) return `${Math.round(value)}%`
-  return `${value.toFixed(value < 10 ? 1 : 0)}%`
+export interface Selection {
+  pane: 'member' | 'comb' | 'field' | 'post' | 'journal'
+  path?: string
+  id?: string
 }
 
-function clockOf(time: number): string {
-  try {
-    return new Date(time).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
-  } catch {
-    return ''
-  }
-}
-
-type CellKind = 'free' | 'system' | 'tools' | 'message' | 'used'
-
-function combCellsOf(facts: ContextFacts): CellKind[] {
-  if (facts.percent === undefined) return Array<CellKind>(COMB_CELLS).fill('free')
-  const filled = clamp(Math.round(facts.percent / 100 * COMB_CELLS), 0, COMB_CELLS)
-  const out = Array<CellKind>(COMB_CELLS).fill('free')
-  if (facts.breakdown === undefined) {
-    for (let i = 0; i < filled; i += 1) out[i] = 'used'
-    return out
-  }
-  const { system, tools, message } = facts.breakdown
-  const sum = system + tools + message
-  if (sum <= 0) {
-    for (let i = 0; i < filled; i += 1) out[i] = 'used'
-    return out
-  }
-  const sysN = Math.min(filled, Math.round(filled * system / sum))
-  const toolsN = Math.min(filled - sysN, Math.round(filled * tools / sum))
-  let cursor = 0
-  for (let i = 0; i < sysN; i += 1) out[cursor++] = 'system'
-  for (let i = 0; i < toolsN; i += 1) out[cursor++] = 'tools'
-  while (cursor < filled) out[cursor++] = 'message'
-  return out
-}
-
-function FlowerGlyph({ size, tone }: { size: number; tone: number }) {
-  return (
-    <svg className="hv-flower-glyph" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M16 17v12" stroke={`hsl(${tone} 45% 42%)`} strokeWidth="1.6" strokeLinecap="round" />
-      <g fill={`hsl(${tone} 82% 76%)`} stroke={`hsl(${tone} 68% 52%)`} strokeWidth="0.8">
-        <ellipse cx="16" cy="7.5" rx="4" ry="5.4" />
-        <ellipse cx="23.2" cy="12.6" rx="4" ry="5.4" transform="rotate(72 23.2 12.6)" />
-        <ellipse cx="20.5" cy="20.8" rx="4" ry="5.4" transform="rotate(144 20.5 20.8)" />
-        <ellipse cx="11.5" cy="20.8" rx="4" ry="5.4" transform="rotate(216 11.5 20.8)" />
-        <ellipse cx="8.8" cy="12.6" rx="4" ry="5.4" transform="rotate(288 8.8 12.6)" />
-      </g>
-      <circle cx="16" cy="14.4" r="3.4" fill={`hsl(${tone} 88% 55%)`} />
-    </svg>
-  )
-}
-
-interface AtlasBoardProps {
-  snapshot: SwarmSnapshot
-  projections: AtlasProjectionValues
-  projectedAgentId: string
-  selectedId: string | null
-  replaying: boolean
-  onPick: (id: string | null) => void
+interface Props {
+  selection: Selection
+  show: (next?: Selection) => void
   t: Translate
-  now: number
-}
-
-export function AtlasBoard({ snapshot, projections, projectedAgentId, selectedId, replaying, onPick, t, now }: AtlasBoardProps) {
-  const [tab, setTab] = useState<AtlasTab>('comb')
-  const files = familyFilesOf(snapshot.agents)
-  const messages = familyMessagesOf(snapshot.agents)
-  const compactions = compactionEventsOf(snapshot.agents)
-  const selected = snapshot.agents.find(agent => agent.id === selectedId)
-  const liveValues = replaying ? {} : projections
-
-  const tabCounts: Record<AtlasTab, string | undefined> = {
-    comb: undefined,
-    field: files.length > 0 ? String(files.length) : undefined,
-    waggle: messages.length > 0 ? String(messages.length) : undefined,
-    chronicle: snapshot.totals.compactions > 0 ? String(snapshot.totals.compactions) : undefined,
-  }
-
-  return (
-    <section className="hv-atlas" aria-label={t('atlas.name')}>
-      <header className="hv-atlas-head">
-        <div className="hv-atlas-headline">
-          <span className="hv-atlas-kicker">{t('atlas.kicker')}</span>
-          <h2 className="hv-atlas-title">{t('atlas.name')}</h2>
-          <p className="hv-atlas-sub">{t('atlas.subtitle')}</p>
-        </div>
-        <div className="hv-atlas-tabs" role="tablist" aria-label={t('atlas.tabs')}>
-          {ATLAS_TABS.map(id => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`hv-atlas-tab-${id}`}
-              aria-selected={tab === id}
-              aria-controls={`hv-atlas-panel-${id}`}
-              className={`hv-atlas-tab${tab === id ? ' is-active' : ''}`}
-              onClick={() => setTab(id)}
-            >
-              <span>{t(`atlas.tab.${id}`)}</span>
-              {tabCounts[id] !== undefined ? <b>{tabCounts[id]}</b> : null}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      <div
-        className={`hv-atlas-panel is-${tab}`}
-        id={`hv-atlas-panel-${tab}`}
-        role="tabpanel"
-        aria-labelledby={`hv-atlas-tab-${tab}`}
-      >
-        {tab === 'comb' ? (
-          <CombPanel snapshot={snapshot} projections={liveValues} projectedAgentId={projectedAgentId}
-            selectedId={selectedId} replaying={replaying} onPick={onPick} t={t} />
-        ) : null}
-        {tab === 'field' ? <FieldPanel files={files} agents={snapshot.agents} t={t} /> : null}
-        {tab === 'waggle' ? <WagglePanel messages={messages} snapshot={snapshot} selected={selected} t={t} /> : null}
-        {tab === 'chronicle' ? (
-          <ChroniclePanel snapshot={snapshot} projections={liveValues} projectedAgentId={projectedAgentId}
-            selected={selected} replaying={replaying} compactions={compactions} t={t} />
-        ) : null}
-      </div>
-      <p className="hv-atlas-note">{t('atlas.note')}</p>
-    </section>
-  )
-}
-
-function CombPanel({ snapshot, projections, projectedAgentId, selectedId, replaying, onPick, t }: {
+  facts: ContextFacts
+  agent: HiveAgentView
   snapshot: SwarmSnapshot
+  trace: Trace
+  flowers: Flower[]
   projections: AtlasProjectionValues
-  projectedAgentId: string
-  selectedId: string | null
-  replaying: boolean
-  onPick: (id: string | null) => void
-  t: Translate
+  at: number
+  go: (at: number) => void
+  partial: boolean
+}
+
+function Keepsake({ kind }: { kind: Selection['pane'] }) {
+  if (kind === 'journal' || kind === 'member') return <GardenMark />
+  return <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" strokeLinejoin="round">
+    {kind === 'comb' ? <g stroke="#cf7910" strokeWidth="1.2">
+      <path fill="#ffdf75" d="M7 3 11.5 5.5V11L7 13.5 2.5 11V5.5Z"/>
+      <path fill="#ffbe29" d="M17 3 21.5 5.5V11L17 13.5 12.5 11V5.5Z"/>
+      <path fill="#ffac1b" d="M12 11.5 16.5 14V19.5L12 22 7.5 19.5V14Z"/>
+      <path stroke="#fff5c2" fill="none" d="m4.5 7 2.6-1.5M15 7l2-1.3m-7.3 10 2-1.3"/>
+    </g> : kind === 'field' ? <g>
+      {[0,60,120,180,240,300].map(a => <ellipse key={a} cx="12" cy="6" rx="3.5" ry="4.8" transform={`rotate(${a} 12 12)`} fill="#ffbaa8" stroke="#f08c72"/>)}
+      <circle cx="12" cy="12" r="4.5" fill="#ffc633" stroke="#fff9ec" strokeWidth="1.4"/>
+    </g> : <g transform="rotate(-9 12 12)">
+      <rect x="2" y="5" width="20" height="15" rx="3" fill="#ffedc5" stroke="#cd8843" strokeWidth="1.4"/>
+      <path d="m3 6 9 7 9-7" stroke="#db9c4e" strokeWidth="1.5" fill="none"/>
+      <path d="M12 17c-9-6-2-10 0-6 2-4 9 0 0 6Z" fill="#f65c61"/>
+    </g>}
+  </svg>
+}
+
+function percent(n?: number) { return n === undefined ? '—' : Math.round(n) + '%' }
+
+export function GardenControls({ t, selection, show, facts, count, letter }: {
+  t: Translate; selection?: Selection; show: Props['show']; facts: ContextFacts; count: number; letter: boolean
 }) {
-  const agents = snapshot.agents
-  const fallback = agents.find(agent => agent.id === projectedAgentId) ?? agents.find(agent => agent.isLead) ?? agents[0]
-  const detail = (selectedId !== null ? agents.find(agent => agent.id === selectedId) : undefined) ?? fallback
-  if (detail === undefined) return <div className="hv-atlas-empty">{t('atlas.comb.empty')}</div>
-  const facts = contextFactsOf(detail, replaying ? {} : projections, replaying ? undefined : projectedAgentId)
-  const cells = combCellsOf(facts)
-  const cache = cacheHitPercentOfAgent(detail)
-  const familyCache = cacheHitPercentOfTotals(snapshot.totals)
-  const remaining = facts.window !== undefined && facts.used !== undefined ? Math.max(0, facts.window - facts.used) : undefined
-  const over = facts.percent !== undefined && facts.percent > 100
-  const breakdown = facts.breakdown
-  const legend: Array<{ key: CellKind; label: string; value: number | undefined }> = [
-    { key: 'system', label: t('atlas.comb.system'), value: breakdown?.system },
-    { key: 'tools', label: t('atlas.comb.tools'), value: breakdown?.tools },
-    { key: 'message', label: t('atlas.comb.message'), value: breakdown?.message },
-    { key: 'free', label: t('atlas.comb.free'), value: remaining },
+  const items: [Selection['pane'], string, string?][] = [
+    ['comb', t('amber.comb'), percent(facts.percent)], ['field', t('atlas.tab.field'), String(count)],
+    letter ? ['post', t('amber.post')] : ['journal', t('amber.journal')],
   ]
-  return (
-    <div className="hv-ctx">
-      <div className="hv-ctx-focus">
-        <div className="hv-ctx-focushead">
-          <span className="hv-ctx-hue" style={{ background: `hsl(${detail.hue} 92% 64%)` }} aria-hidden="true" />
-          <div className="hv-ctx-focusname">
-            <strong>{detail.displayName}</strong>
-            <span>
-              {t(`atlas.archetype.${archetypeKeyOf(detail)}`)}
-              {detail.model !== undefined ? ` · ${detail.model}` : ''}
-              {detail.id === projectedAgentId ? ` · ${t('atlas.comb.current')}` : ''}
-            </span>
-          </div>
-        </div>
-        <div className="hv-ctx-figures">
-          <div className={`hv-ctx-score${over ? ' is-over' : ''}`}>
-            <strong>{pct(facts.percent)}</strong>
-            <span>
-              {facts.used === undefined ? '—' : formatCompact(facts.used)}
-              {' / '}
-              {facts.window === undefined ? '—' : formatCompact(facts.window)}
-            </span>
-            {over ? <em>{t('atlas.comb.over')}</em> : null}
-          </div>
-          <div className="hv-ctx-grid" role="img" aria-label={`${t('atlas.comb.title')} · ${detail.displayName} · ${pct(facts.percent)}`}>
-            {cells.map((kind, index) => (
-              <i key={index} className={`hv-ctx-cell is-${kind}`} title={`${t('atlas.comb.title')} · ${detail.displayName} · ${pct(facts.percent)}`} />
-            ))}
-          </div>
-          <div className="hv-ctx-legend" aria-label={t('atlas.comb.legend')}>
-            {legend.map(item => (
-              <span key={item.key} className={`hv-ctx-legend-item is-${item.key}`}>
-                <i aria-hidden="true" />
-                <span>{item.label}</span>
-                <b>{item.value === undefined ? '—' : formatCompact(item.value)}</b>
-              </span>
-            ))}
-          </div>
-        </div>
-        {facts.window === undefined
-          ? <p className="hv-atlas-hint">{t('atlas.comb.noWindow')}</p>
-          : breakdown === undefined
-            ? <p className="hv-atlas-hint">{t('atlas.comb.noBreakdown')}</p>
-            : <p className="hv-atlas-hint">{t('atlas.comb.breakdownHint')}</p>}
-      </div>
-      <div className="hv-ctx-side">
-        <dl className="hv-ctx-stats">
-          <div><dt>{t('atlas.comb.used')}</dt><dd>{facts.used === undefined ? '—' : formatInt(facts.used)}</dd></div>
-          <div><dt>{t('atlas.comb.window')}</dt><dd>{facts.window === undefined ? '—' : formatInt(facts.window)}</dd></div>
-          <div><dt>{t('atlas.comb.cache')}</dt><dd>{pct(cache)}</dd></div>
-          <div><dt>{t('atlas.comb.reasoning')}</dt><dd>{formatInt(detail.reasoningTokens)}</dd></div>
-          <div><dt>{t('atlas.comb.compactions')}</dt><dd>{formatInt(detail.compactions)}</dd></div>
-          <div><dt>{t('atlas.comb.reclaimed')}</dt><dd>{formatCompact(detail.reclaimedTokens)}</dd></div>
-        </dl>
-        <div className="hv-ctx-familycache">
-          <span>{t('atlas.comb.familyCache')}</span>
-          <strong>{pct(familyCache)}</strong>
-        </div>
-      </div>
-      <div className="hv-ctx-list">
-        <div className="hv-ctx-listtitle">{t('atlas.comb.members')}</div>
-        {agents.map(agent => {
-          const rowFacts = contextFactsOf(agent, replaying ? {} : projections, replaying ? undefined : projectedAgentId)
-          const width = rowFacts.percent === undefined ? 0 : clamp(rowFacts.percent, 0, 100)
-          return (
-            <button
-              key={agent.id}
-              type="button"
-              className={`hv-ctx-agent${agent.id === detail.id ? ' is-active' : ''}`}
-              aria-pressed={agent.id === detail.id}
-              onClick={() => onPick(agent.id)}
-            >
-              <span className="hv-ctx-agent-name">
-                <i style={{ background: `hsl(${agent.hue} 92% 64%)` }} aria-hidden="true" />
-                {agent.displayName}
-              </span>
-              <span className="hv-ctx-agent-bar" aria-hidden="true"><i style={{ width: `${width}%` }} /></span>
-              <span className="hv-ctx-agent-pct">{pct(rowFacts.percent)}</span>
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
+  return <div className="ha-pocket" role="group" aria-label={t('atlas.tabs')}>
+    {items.map(([pane, name, value]) => <button type="button" key={pane} aria-label={[name, value].join(' ').trim()}
+      aria-expanded={selection?.pane === pane} title={name}
+      onClick={() => show(selection?.pane === pane ? undefined : { pane, id: pane === 'comb' ? selection?.id : undefined })}>
+      <Keepsake kind={pane}/><span>{name}</span>{value && <b>{value}</b>}
+    </button>)}
+  </div>
 }
 
-function FieldPanel({ files, agents, t }: { files: ReturnType<typeof familyFilesOf>; agents: readonly HiveAgentView[]; t: Translate }) {
-  const totalReads = files.reduce((sum, file) => sum + file.reads, 0)
-  const totalWrites = files.reduce((sum, file) => sum + file.writes, 0)
-  const peak = files.reduce((max, file) => Math.max(max, file.reads + file.writes * 2), 0)
-  const hueOf = (path: string): number => {
-    let hash = 0
-    for (let i = 0; i < path.length; i += 1) hash = (hash * 31 + path.charCodeAt(i)) >>> 0
-    return [28, 42, 150, 196, 268, 330][hash % 6] ?? 42
-  }
-  const nameOf = (id: string): string => agents.find(agent => agent.id === id)?.displayName ?? id
-  if (files.length === 0) {
-    return (
-      <div className="hv-atlas-empty">
-        <strong>{t('atlas.field.empty')}</strong>
-        <p>{t('atlas.field.note')}</p>
-      </div>
-    )
-  }
-  return (
-    <div className="hv-field">
-      <div className="hv-field-summary">
-        <strong>{t('atlas.field.summary', { files: files.length, reads: totalReads, writes: totalWrites })}</strong>
-        <span>{t('atlas.field.lead')}</span>
-      </div>
-      <ol className="hv-field-list">
-        {files.slice(0, 12).map((file, index) => {
-          const score = file.reads + file.writes * 2
-          const size = 26 + Math.round((peak > 0 ? score / peak : 0) * 22)
-          const total = Math.max(1, file.reads + file.writes)
-          return (
-            <li key={file.path} className="hv-field-row">
-              <span className="hv-field-rank">{String(index + 1).padStart(2, '0')}</span>
-              <FlowerGlyph size={size} tone={hueOf(file.path)} />
-              <span className="hv-field-main">
-                <span className="hv-field-name">{file.name}</span>
-                <span className="hv-field-path" title={file.path}>{file.path}</span>
-              </span>
-              <span className="hv-field-tally">
-                <span className="hv-field-count is-read">{t('atlas.field.reads')} {file.reads}</span>
-                <span className="hv-field-count is-write">{t('atlas.field.writes')} {file.writes}</span>
-              </span>
-              <span className="hv-field-bar" aria-hidden="true">
-                <i className="is-read" style={{ width: `${file.reads / total * 100}%` }} />
-                <i className="is-write" style={{ width: `${file.writes / total * 100}%` }} />
-              </span>
-              <span className="hv-field-owners" title={file.agents.map(nameOf).join(' · ')}>
-                {file.agents.slice(0, 3).map((id, position) => (
-                  <i key={id} style={{ marginLeft: position === 0 ? 0 : -5 }} aria-hidden="true" />
-                ))}
-              </span>
-            </li>
-          )
-        })}
-      </ol>
-      <p className="hv-atlas-hint">{t('atlas.field.note')}</p>
-    </div>
-  )
-}
-
-function WagglePanel({ messages, snapshot, selected, t }: {
-  messages: ReturnType<typeof familyMessagesOf>
-  snapshot: SwarmSnapshot
-  selected: HiveAgentView | undefined
-  t: Translate
-}) {
-  const root = snapshot.agents.find(agent => agent.isLead) ?? snapshot.agents[0]
-  const lineage = flattenLineage(lineageOf(snapshot.agents, root?.id ?? snapshot.sessionId))
-  const agentOf = (id: string): HiveAgentView | undefined => snapshot.agents.find(agent => agent.id === id)
-  return (
-    <div className="hv-waggle">
-      <div className="hv-waggle-col">
-        <h3 className="hv-waggle-title">{t('atlas.waggle.messages')}<span>{messages.length}</span></h3>
-        {messages.length === 0 ? (
-          <div className="hv-atlas-empty"><strong>{t('atlas.waggle.empty')}</strong><p>{t('atlas.waggle.emptyHint')}</p></div>
-        ) : (
-          <ol className="hv-waggle-list">
-            {messages.slice(0, 10).map(message => {
-              const from = agentOf(message.fromId)
-              const to = message.to === undefined ? undefined : snapshot.agents.find(agent => agent.displayName === message.to || agent.id === message.to)
-              return (
-                <li key={`${message.fromId}-${message.seq}`} className="hv-waggle-row">
-                  <div className="hv-waggle-route">
-                    <span className="hv-waggle-from">
-                      <i style={{ background: `hsl(${from?.hue ?? 38} 92% 64%)` }} aria-hidden="true" />
-                      {message.from}
-                    </span>
-                    <span className="hv-waggle-arrow" aria-hidden="true">⟶</span>
-                    <span className="hv-waggle-to">
-                      {to !== undefined
-                        ? <><i style={{ background: `hsl(${to.hue} 92% 64%)` }} aria-hidden="true" />{to.displayName}</>
-                        : message.to ?? t('atlas.waggle.unknown')}
-                    </span>
-                    <time className="hv-waggle-time">{clockOf(message.time)}</time>
-                  </div>
-                  {message.text !== undefined ? <p className="hv-waggle-text">{message.text}</p> : null}
-                </li>
-              )
-            })}
-          </ol>
-        )}
-      </div>
-      <div className="hv-waggle-col">
-        <h3 className="hv-waggle-title">{t('atlas.waggle.lineage')}<span>{snapshot.agents.length}</span></h3>
-        <ol className="hv-lineage" aria-label={t('atlas.waggle.lineage')}>
-          {lineage.map(node => (
-            <li
-              key={node.agent.id}
-              className={`hv-lineage-row${node.agent.id === selected?.id ? ' is-active' : ''}`}
-              style={{ paddingLeft: `${node.depth * 18}px` }}
-            >
-              <span className="hv-lineage-branch" aria-hidden="true">{node.depth === 0 ? '♛' : '↳'}</span>
-              <i className="hv-lineage-dot" style={{ background: `hsl(${node.agent.hue} 92% 64%)` }} aria-hidden="true" />
-              <span className="hv-lineage-name">{node.agent.displayName}</span>
-              {node.agent.running ? <b className="hv-lineage-live">{t('atlas.waggle.running')}</b> : null}
-              <span className="hv-lineage-role">{t(`atlas.archetype.${archetypeKeyOf(node.agent)}`)}</span>
-              {node.agent.label !== undefined ? <span className="hv-lineage-label">{node.agent.label}</span> : null}
-            </li>
-          ))}
-        </ol>
-        <p className="hv-atlas-hint">{t('atlas.waggle.lineageHint')}</p>
+function Comb({ facts, t, trace, at, go }: Props) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const parts = segmentsOf(facts)
+  const [focus, setFocus] = useState<Cell>()
+  const cap = trace.flags.reduce<AmberPoint | undefined>((last, p) => p.at <= at && p.event.kind === 'compaction' ? p : last, undefined)
+  return <>
+    <div className="ha-comb" title={t('amber.cell')}>
+      <svg viewBox="0 0 105 89" width="108" aria-hidden="true">
+        <defs>
+          <pattern id={'hatch' + uid} width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
+            <rect fill="#f9f6ef" width="3.2" height="3.2"/><path stroke="#c6b597" d="M0 0V3.2" strokeWidth="2" />
+          </pattern>
+        </defs>
+        {cellsOf(parts).map((kind, i) => <path key={i} className={'ha-cell is-' + kind}
+          style={{ opacity: !focus || focus === kind ? 1 : 0.22, fill: kind === 'reserve' ? 'url(#hatch' + uid + ')' : undefined }}
+          transform={`translate(${(i % 10) * 10 + (Math.floor(i / 10) % 2 ? 10 : 5)} ${83 - Math.floor(i / 10) * 8.55})`}
+          d="M0-5.1 4.42-2.55V2.55L0 5.1-4.42 2.55V-2.55Z"/>)}
+      </svg>
+      <div><strong>{percent(facts.percent)}</strong>
+        <div>{facts.used === undefined ? '—' : formatCompact(facts.used)} / {facts.window ? formatCompact(facts.window) : '—'}</div>
+        <small>{t('amber.estimate')}</small>
       </div>
     </div>
-  )
+    <dl className="ha-key" aria-label={t('atlas.comb.legend')} onPointerLeave={() => setFocus(undefined)}>
+      {parts.map(({ kind, tokens }) => <div key={kind} title={kind === 'reserve' ? t('amber.reserveHint') : formatInt(tokens)}
+        onPointerEnter={() => setFocus(kind)}>
+        <dt><i className={'ha-cell is-' + kind} />{t(kind === 'free' && facts.reserve !== undefined ? 'amber.headroom' : 'atlas.comb.' + kind)}</dt><dd>{formatCompact(tokens)}</dd>
+      </div>)}
+    </dl>
+    {!parts.length && <p>{t('atlas.comb.noWindow')}</p>}
+    {!!parts.length && !facts.breakdown && <p>{t('atlas.comb.noBreakdown')}</p>}
+    {cap && <button type="button" className="ha-row ha-cap" onClick={() => go(cap.at)}>
+      <b>{t('amber.flag.' + cap.flag)}</b>
+      <span>{cap.event.reclaimed === undefined ? t('amber.unknownNet') : t('amber.net', { count: formatCompact(cap.event.reclaimed) })}</span>
+      <time>{clockOf(cap.event.time)}</time>
+    </button>}
+  </>
 }
 
-function timingValue(value: number | undefined, fallback: string): string {
-  if (value === undefined || !Number.isFinite(value) || value <= 0) return fallback
-  if (value < 1000) return `${Math.round(value)} ms`
-  const seconds = value / 1000
-  if (seconds < 60) return `${seconds.toFixed(1)} s`
-  return `${Math.floor(seconds / 60)}m${String(Math.round(seconds % 60)).padStart(2, '0')}s`
-}
-
-function ChroniclePanel({ snapshot, projections, projectedAgentId, selected, replaying, compactions, t }: {
-  snapshot: SwarmSnapshot
-  projections: AtlasProjectionValues
-  projectedAgentId: string
-  selected: HiveAgentView | undefined
-  replaying: boolean
-  compactions: ReturnType<typeof compactionEventsOf>
-  t: Translate
-}) {
-  const stats: SessionStatsValue | undefined = replaying ? undefined : projections.stats
-  const outline: OutlineTurn[] = replaying ? [] : readOutline(projections.outline)
-  const goal: GoalValue | null | undefined = replaying ? undefined : projections.goal
-  const focus = selected ?? snapshot.agents.find(agent => agent.id === projectedAgentId) ?? snapshot.agents.find(agent => agent.isLead) ?? snapshot.agents[0]
-  const series = pressureSeriesOf(focus)
-  const peak = series.reduce((max, point) => Math.max(max, point.pressure), 0)
-  const window = focus?.contextWindow
-  const ttft = stats !== undefined && stats.ttftSteps !== undefined && stats.ttftSteps > 0 && stats.ttftMs !== undefined ? stats.ttftMs / stats.ttftSteps : undefined
-  const speed = stats !== undefined && stats.decodeMs !== undefined && stats.decodeMs > 0 && stats.decodeTokens !== undefined ? stats.decodeTokens / stats.decodeMs * 1000 : undefined
-  const phaseKey = goal?.goal?.phase
-  return (
-    <div className="hv-chronicle">
-      <div className="hv-chronicle-stats">
-        <div><span>{t('atlas.chronicle.turns')}</span><strong>{formatInt(snapshot.totals.turns)}</strong></div>
-        <div><span>{t('atlas.chronicle.steps')}</span><strong>{formatInt(snapshot.totals.steps)}</strong></div>
-        <div><span>{t('atlas.chronicle.compactions')}</span><strong>{formatInt(snapshot.totals.compactions)}</strong></div>
-        <div><span>{t('atlas.chronicle.reclaimed')}</span><strong>{formatCompact(snapshot.totals.reclaimedTokens)}</strong></div>
+function Field({ t, trace, at, flowers, selection, show, go }: Props) {
+  const active = at === Infinity ? liveAction(trace) : pointAt(trace, at)
+  const path = selection.path ?? active?.paths?.[0]
+  const file = flowers.find(f => f.path === path) ?? flowers.at(-1)
+  if (!file) return <p>{t('atlas.field.empty')}</p>
+  return <>
+    <div className="ha-file">
+      <b>{file.path}</b>
+      <p>{t('amber.visits', { reads: file.reads, writes: file.writes })}
+        {file.pending > 0 && ' · ' + t('amber.pending')}
+        {file.failed > 0 && ' · ' + t('amber.failed', { count: file.failed })}</p>
+      <div className="ha-links">
+        <button type="button" onClick={() => go(file.first)}>{t('amber.first')} {clockOf(file.firstAt)}</button>
+        <button type="button" onClick={() => go(file.at)}>{t('amber.last')} {clockOf(file.lastAt)}</button>
       </div>
-
-      {!replaying ? (
-        <section className="hv-chronicle-block is-wide">
-          <h3 className="hv-chronicle-title">{t('atlas.chronicle.timing')}</h3>
-          {stats === undefined ? <p className="hv-atlas-hint">{t('atlas.chronicle.noStats')}</p> : (
-            <div className="hv-chronicle-timing">
-              <div><span>{t('atlas.chronicle.ttft')}</span><strong>{timingValue(ttft, '—')}</strong></div>
-              <div><span>{t('atlas.chronicle.speed')}</span><strong>{speed === undefined ? '—' : `${speed.toFixed(1)} tok/s`}</strong></div>
-              <div><span>{t('atlas.chronicle.llm')}</span><strong>{stats.llmMs === undefined || stats.llmMs <= 0 ? '—' : formatDuration(stats.llmMs)}</strong></div>
-              <div><span>{t('atlas.chronicle.tool')}</span><strong>{stats.toolMs === undefined || stats.toolMs <= 0 ? '—' : formatDuration(stats.toolMs)}</strong></div>
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      {!replaying ? (
-        <section className="hv-chronicle-block">
-          <h3 className="hv-chronicle-title">{t('atlas.chronicle.chapters')}<span>{outline.length}</span></h3>
-          {outline.length === 0 ? <p className="hv-atlas-hint">{t('atlas.chronicle.noChapters')}</p> : (
-            <ol className="hv-chapters">
-              {outline.slice(-6).reverse().map(turn => (
-                <li key={turn.seq} className="hv-chapter">
-                  <div className="hv-chapter-no">{t('atlas.chronicle.turnNo', { n: turn.turn })}</div>
-                  <div className="hv-chapter-line is-prompt">
-                    <span>{t('atlas.chronicle.prompt')}</span>
-                    <p>{turn.prompt || t('atlas.chronicle.emptyChapter')}</p>
-                  </div>
-                  <div className="hv-chapter-line is-response">
-                    <span>{t('atlas.chronicle.response')}</span>
-                    <p>{turn.response || t('atlas.chronicle.emptyChapter')}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-      ) : null}
-
-      {!replaying && goal !== undefined && goal !== null && goal.goal !== undefined ? (
-        <section className="hv-chronicle-block hv-goal">
-          <h3 className="hv-chronicle-title">{t('atlas.chronicle.goal')}</h3>
-          <p className="hv-goal-objective">{goal.goal.objective}</p>
-          <div className="hv-goal-meta">
-            <span>{t(`atlas.chronicle.phase.${phaseKey ?? 'active'}`)}</span>
-            {goal.goal.maxGoalRounds !== undefined
-              ? <span>{t('atlas.chronicle.rounds', { rounds: goal.roundsStarted ?? 0, max: goal.goal.maxGoalRounds })}</span>
-              : null}
-          </div>
-          {goal.goal.blockedReason?.message !== undefined ? <p className="hv-goal-blocked">{goal.goal.blockedReason.message}</p> : null}
-        </section>
-      ) : null}
-
-      {!replaying && (goal === null) ? <p className="hv-atlas-hint hv-chronicle-goalempty">{t('atlas.chronicle.noGoal')}</p> : null}
-
-      <section className="hv-chronicle-block">
-        <h3 className="hv-chronicle-title">{t('atlas.chronicle.pressure')}</h3>
-        {series.length === 0 ? <p className="hv-atlas-hint">{t('atlas.chronicle.noPressure')}</p> : (
-          <div className="hv-pressure">
-            <div className="hv-pressure-bars" role="img" aria-label={t('atlas.chronicle.pressure')}>
-              {series.slice(-18).map(point => {
-                const scale = window !== undefined && window > 0 ? window : peak
-                const height = scale > 0 ? clamp(point.pressure / scale, 0.02, 1) : 0
-                return <i key={point.seq} style={{ height: `${Math.max(6, Math.round(height * 46))}px` }} title={`${formatCompact(point.pressure)} · ${clockOf(point.time)}`} />
-              })}
-            </div>
-            <div className="hv-pressure-meta">
-              <span>{focus?.displayName}</span>
-              <strong>{formatCompact(peak)}</strong>
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className="hv-chronicle-block">
-        <h3 className="hv-chronicle-title">{t('atlas.chronicle.compactionLog')}</h3>
-        {compactions.length === 0 ? <p className="hv-atlas-hint">{t('atlas.chronicle.noCompactions')}</p> : (
-          <ol className="hv-seals">
-            {compactions.slice(0, 6).map(item => (
-              <li key={`${item.agent.id}-${item.seq}`}>
-                <span className="hv-seal-dot" aria-hidden="true" />
-                <span className="hv-seal-kind">{t(item.pruned ? 'atlas.chronicle.prune' : 'atlas.chronicle.seal')}</span>
-                <span className="hv-seal-agent">{item.agent.displayName}</span>
-                <span className="hv-seal-value">{t('atlas.chronicle.reclaimedValue', { n: formatCompact(item.reclaimed) })}</span>
-                <time>{clockOf(item.time)}</time>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
     </div>
-  )
+    {flowers.map(f => <button className="ha-row" key={f.path} title={f.path} type="button" aria-pressed={file === f}
+      onClick={e => { show({ pane: 'field', path: f.path }); e.currentTarget.closest('aside')?.scrollTo({ top: 0 }) }}>
+      <Keepsake kind="field"/><span>{f.name}</span>
+      <small>{f.reads + f.writes || (f.pending ? t('amber.pending') : t('amber.failure'))}</small>
+    </button>)}
+  </>
+}
+
+function Letter({ t, snapshot, flowers, partial }: Props) {
+  const count = flowers.filter(f => f.reads || f.writes).length
+  const { jars } = jarStateOf(snapshot.totals.outTokens)
+  const date = snapshot.lastAt && new Date(snapshot.lastAt)
+  return <div className="ha-letter">
+    <div className="ha-stamp"><GardenMark /></div>
+    <time>{date ? [date.getFullYear(), date.getMonth() + 1, date.getDate()].join(' · ') : ''}</time>
+    <h3>{t('amber.dear')}</h3>
+    <p>{t(partial || !count ? 'amber.sun' : count === 1 ? 'amber.one' : 'amber.bouquet', { count })}</p>
+    <p>{t(jars > 0 ? 'amber.honey' : 'amber.rest')}</p>
+    <div className="ha-sign">{t('amber.signature')} <span>♥</span></div>
+    {!partial && (jars > 0 || count > 0) && <small>
+      {count > 0 && t('amber.flowers', { count })}{count > 0 && jars > 0 && ' · '}{jars > 0 && t('amber.carried', { count: jars })}
+    </small>}
+  </div>
+}
+
+function Journal({ t, snapshot, trace, projections, show, go, at }: Props) {
+  const stats = projections.stats
+  const goal = projections.goal?.goal
+  const flags = trace.flags.filter(p => p.at <= at)
+  const agents = snapshot.agents
+  const messages = familyMessagesOf(agents)
+  return <>
+    {goal && <p>{goal.objective} · {goal.phase && t('atlas.chronicle.phase.' + goal.phase)}
+      {goal.maxGoalRounds !== undefined && t('atlas.chronicle.rounds', { rounds: projections.goal?.roundsStarted ?? 0, max: goal.maxGoalRounds })} {goal.blockedReason?.message}</p>}
+    <p>{t('atlas.chronicle.turns')} {snapshot.totals.turns} · {t('atlas.chronicle.steps')} {snapshot.totals.steps}
+      {' · '}{t('atlas.comb.compactions')} {snapshot.totals.compactions}</p>
+    {stats && <dl className="ha-key">
+      <div><dt>{t('atlas.chronicle.ttft')}</dt><dd>{stats.ttftSteps && stats.ttftMs ? Math.round(stats.ttftMs / stats.ttftSteps) + ' ms' : '—'}</dd></div>
+      <div><dt>{t('atlas.chronicle.speed')}</dt><dd>{stats.decodeMs && stats.decodeTokens ? Math.round(1000 * stats.decodeTokens / stats.decodeMs) + ' tok/s' : '—'}</dd></div>
+      <div><dt>{t('atlas.chronicle.llm')}</dt><dd>{stats.llmMs === undefined ? '—' : formatDuration(stats.llmMs)}</dd></div>
+      <div><dt>{t('atlas.chronicle.tool')}</dt><dd>{stats.toolMs === undefined ? '—' : formatDuration(stats.toolMs)}</dd></div>
+    </dl>}
+    <h4>{t('amber.tab.waggle')}</h4>
+    {flattenLineage(lineageOf(agents, agents[0].id)).map(({ agent, depth }) =>
+      <button className="ha-row" type="button" key={agent.id} style={{ paddingLeft: Math.min(depth, 5) * 12 + 6 }}
+        onClick={() => show({ pane: 'member', id: agent.id })}>
+        {depth > 0 && '↳ '}<span>{agent.displayName}</span>{t('atlas.archetype.' + archetypeKeyOf(agent))}
+      </button>)}
+    {messages.map(m => <p key={m.fromId + '/' + m.seq}>
+      <strong>{m.from} → {m.to ?? t('atlas.waggle.unknown')}</strong> {m.text}
+    </p>)}
+    <h4>{t('amber.tab.events')} · {flags.length}</h4>
+    {!flags.length && <p>{t('amber.noEvents')}</p>}
+    {flags.reverse().map(p => <button type="button" key={p.event.seq} className="ha-row" onClick={() => go(p.at)}>
+      <time>{clockOf(p.event.time)}</time><b>{t('amber.flag.' + p.flag)}</b>
+      <span>{p.paths?.join(' · ') ?? p.event.subject ?? p.event.model ?? p.event.tool}</span>
+      {p.delta !== undefined && p.delta !== 0 && <small>{p.delta > 0 ? '+' : '−'}{formatCompact(Math.abs(p.delta))}</small>}
+    </button>)}
+    <small>{t('atlas.note')}</small>
+  </>
+}
+
+export function AmberInspector(props: Props) {
+  const { selection: { pane }, t, agent, show, snapshot, flowers, at, partial } = props
+  const cache = percent(cacheHitPercentOfAgent(agent))
+  const links = <div className="ha-links">
+    {pane !== 'comb' && <button type="button" onClick={() => show({ pane: 'comb', id: agent.id })}>{t('amber.seeComb')}</button>}
+    <button type="button" onClick={() => show({ pane: 'journal', id: agent.id })}>{t('amber.journal')} ›</button>
+  </div>
+  if (pane === 'member') return <WorkerInspector agent={agent} t={t} now={at === Infinity ? Date.now() : snapshot.lastAt ?? 0} onClose={() => show()}>
+    <div className="ha-profile">
+      <b>{t('atlas.archetype.' + archetypeKeyOf(agent))}</b>
+      <div>{t('atlas.inspector.tokensIn')} {formatCompact(agent.tokensIn)} · {t('atlas.inspector.reasoning')} {formatCompact(agent.reasoningTokens)}
+        {' · '}{t('atlas.comb.cache')} {cache}</div>
+      {links}
+    </div>
+  </WorkerInspector>
+  const title = pane === 'comb' ? t('amber.heading', { name: agent.displayName })
+    : pane === 'field' ? t('amber.allFiles', { count: flowers.length }) : t('amber.' + pane)
+  return <aside className={'hv-inspector ha-panel is-' + pane} aria-label={title}>
+    <div className="hv-inspector-head">
+      <h3><Keepsake kind={pane} />{title}</h3>
+      <button type="button" className="hv-icon-btn" onClick={() => show()} aria-label={t('report.close')}><IconClose size={15}/></button>
+    </div>
+    {partial && pane !== 'post' && <small>{t('replay.partial')}</small>}
+    {pane === 'comb' && <>
+      <Comb {...props} />
+      <div className="ha-between"><span>{t('atlas.comb.cache')} {cache}</span>{links}</div>
+    </>}
+    {pane === 'field' && <Field {...props}/>}
+    {pane === 'post' && <><Letter {...props}/>{links}</>}
+    {pane === 'journal' && <Journal {...props}/>}
+  </aside>
 }

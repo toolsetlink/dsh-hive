@@ -1,7 +1,5 @@
 import { createElement as h } from 'react'
-import { HiveFullView, HiveMiniView } from './components/HiveView'
-import { AtlasFullView, AtlasMiniView } from './components/AtlasView'
-import { useHiveTheme } from './preferences'
+import { SunlitGarden } from './components/AtlasView'
 import { DICTS, NS } from './i18n'
 import { GardenMark } from './components/GardenView'
 import styles from './styles.css'
@@ -19,24 +17,6 @@ type ProjectionReader = (key: string) => unknown
 interface ViewSlotProps {
   sessionId?: string
   useProjection?: ProjectionReader
-}
-
-// One router for both themes: the choice lives in browser preferences and
-// applies to every open view without touching the session.
-function ThemedFullView(props: ViewSlotProps & { client: unknown }) {
-  const theme = useHiveTheme()
-  const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
-  return theme === 'atlas'
-    ? h(AtlasFullView, { key: sessionId, client: props.client as never, sessionId, useProjection: props.useProjection })
-    : h(HiveFullView, { key: sessionId, client: props.client as never, sessionId })
-}
-
-function ThemedMiniView(props: ViewSlotProps & { client: unknown }) {
-  const theme = useHiveTheme()
-  const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
-  return theme === 'atlas'
-    ? h(AtlasMiniView, { key: sessionId, client: props.client as never, sessionId, useProjection: props.useProjection })
-    : h(HiveMiniView, { key: sessionId, client: props.client as never, sessionId })
 }
 
 interface ClientCtx {
@@ -90,7 +70,7 @@ function registerSidebar(ctx: ClientCtx): () => void {
       }))
       own(raw.slots.inject('sidebar.right.pane.tab', () => raw.slots.register(
         { name: 'sidebar.right.pane.tab', key: SIDEBAR_ID, locale: NS },
-        (props: ViewSlotProps) => h(ThemedMiniView, { key: props.sessionId, ...props, client: ctx }),
+        (props: ViewSlotProps) => h(SunlitGarden, { key: props.sessionId, ...props, client: ctx, sidebar: true }),
       )))
       own(raw.slots.inject('sidebar.right.pane.tab.title', () => raw.slots.register(
         { name: 'sidebar.right.pane.tab.title', key: SIDEBAR_ID },
@@ -130,7 +110,7 @@ export function apply(ctx: ClientCtx): void {
   const label = (): string => ctx.locale.bind(NS)('tab.title')
   ctx.slots.inject('conversation.view', () => ctx.slots.register(
     { name: 'conversation.view', id: TAB_ID, order: 40, locale: NS, label },
-    (props: ViewSlotProps) => h(ThemedFullView, { key: props.sessionId, ...props, client: ctx }),
+    (props: ViewSlotProps) => h(SunlitGarden, { key: props.sessionId, ...props, client: ctx }),
   ))
 
   ctx.effect(() => registerSidebar(ctx), 'dsh-hive-link: sidebar tab')
